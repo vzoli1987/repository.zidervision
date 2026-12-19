@@ -1,0 +1,58 @@
+
+# Kodi Media Center language file
+# Addon Name: Kodi Takarító
+# Addon id: program.lowramcleaner
+# Addon Provider: ZiDER ViSiON
+
+msgid ""
+msgstr ""
+"Project-Id-Version: Kodi Takarító\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Language-Team: Hungarian\n"
+"Language: hu_HU\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "#32000"
+msgid "General settings"
+msgstr "Általános beállítások"
+
+msgctxt "#32001"
+msgid "Check thumbnail cache"
+msgstr "Bélyegkép-cache vizsgálata"
+
+msgctxt "#32002"
+msgid "Check installation ZIP packages"
+msgstr "Telepítő ZIP-ek vizsgálata"
+
+msgctxt "#32004"
+msgid "Automatic storage monitoring"
+msgstr "Automatikus tárhelyfigyelés"
+
+msgctxt "#32005"
+msgid "Check when Kodi starts"
+msgstr "Ellenőrzés Kodi indulásakor"
+
+msgctxt "#32009"
+msgid "Scheduled storage monitoring"
+msgstr "Időzített tárhelyfigyelés"
+
+msgctxt "#32010"
+msgid "Storage check interval"
+msgstr "Tárhelyellenőrzés időköze"
+
+msgctxt "#32011"
+msgid "Minimum free storage space"
+msgstr "Minimális szabad tárhely"
+
+msgctxt "#32012"
+msgid "Minimum free storage percentage"
+msgstr "Minimális szabad tárhely százalékban"
+
+msgctxt "#32013"
+msgid "Automatically clean when storage is low"
+msgstr "Automatikus takarítás kevés tárhely esetén"

@@ -1,0 +1,40 @@
+msgid ""
+msgstr ""
+"Language: English (UK)\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "#32000"
+msgid "General"
+msgstr ""
+
+msgctxt "#32001"
+msgid "Scan and clean thumbnail cache"
+msgstr ""
+
+msgctxt "#32002"
+msgid "Scan and clean installer ZIP files"
+msgstr ""
+
+msgctxt "#32003"
+msgid "Allow automatic deletion in silent mode"
+msgstr ""
+
+msgctxt "#32004"
+msgid "Automation"
+msgstr ""
+
+msgctxt "#32005"
+msgid "Run check when Kodi starts"
+msgstr ""
+
+msgctxt "#32006"
+msgid "Run silently at startup"
+msgstr ""
+
+msgctxt "#32007"
+msgid "Run check when Kodi shuts down"
+msgstr ""
+
+msgctxt "#32008"
+msgid "Run silently at shutdown"
+msgstr ""
