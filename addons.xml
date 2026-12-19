@@ -572,6 +572,42 @@
             </assets>
         </extension>
     </addon>
+    <addon id="program.lowramcleaner" name="Kodi Takarító" version="2.2.0" provider-name="ZiDER ViSiON">
+        <requires>
+            <import addon="xbmc.python" version="3.0.0" />
+        </requires>
+        <extension point="xbmc.python.script" library="default.py" />
+        <extension point="xbmc.service" library="service.py" start="startup" />
+        <extension point="xbmc.addon.metadata">
+            <summary lang="hu_HU">
+            Biztonságos Kodi tárhely- és cache-karbantartó
+        </summary>
+            <description lang="hu_HU">
+            A Kodi Takarító áttekinti a kiválasztott Kodi-cache
+            könyvtárakat, megmutatja a tárhelyhasználatot,
+            és felhasználói jóváhagyással végzi el a támogatott
+            karbantartási műveleteket.
+
+            Háttérszolgáltatása Kodi-indításkor és beállított
+            időközönként ellenőrzi a szabad tárhelyet.
+
+            Kevés tárhely esetén figyelmezteti a felhasználót.
+            Automatikus törlést nem végez.
+        </description>
+            <disclaimer lang="hu_HU">
+            A törlés előtt mindig ellenőrizd a kiválasztott
+            elemeket. A kiegészítő csak az általa támogatott,
+            biztonságosnak minősített célpontokat kezeli.
+        </disclaimer>
+            <platform>all</platform>
+            <license>MIT</license>
+            <language>hu</language>
+            <assets>
+                <icon>icon.png</icon>
+                <fanart>fanart.jpg</fanart>
+            </assets>
+        </extension>
+    </addon>
     <addon id="repository.zidervision" version="1.0.0" name="ZiderVision Repo" provider-name="Zider">
         <requires>
             <import addon="xbmc.python" version="3.0.0" />
