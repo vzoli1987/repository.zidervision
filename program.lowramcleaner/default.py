@@ -1,6 +1,6 @@
 
 # -*- coding: utf-8 -*-
-"""Kodi Takarító 2.2.0 - safe Kodi cache maintenance."""
+"""Kodi Takarító 1.0.0 - safe Kodi cache maintenance."""
 
 import os
 import struct
@@ -15,7 +15,7 @@ import xbmcvfs
 ADDON = xbmcaddon.Addon()
 AID = ADDON.getAddonInfo("id")
 TAG = "LowRamCleaner: "
-VERSION = "2.2.0"
+VERSION = "1.0.0"
 
 try:
     translate = xbmcvfs.translatePath

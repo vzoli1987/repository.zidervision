@@ -1,7 +1,7 @@
 
 # -*- coding: utf-8 -*-
 """
-Kodi Takarító 2.2.0
+Kodi Takarító 1.0.0
 Háttérben futó tárhelyfigyelő szolgáltatás.
 
 Automatikus törlés kizárólag akkor történhet,

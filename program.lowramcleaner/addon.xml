@@ -2,7 +2,7 @@
 <addon
     id="program.lowramcleaner"
     name="Kodi Takarító"
-    version="2.2.0"
+    version="1.0.0"
     provider-name="ZiDER ViSiON">
 
     <requires>
