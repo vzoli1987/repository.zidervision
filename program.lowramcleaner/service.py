@@ -1,7 +1,7 @@
 
 # -*- coding: utf-8 -*-
 """
-Kodi Takarító 1.0.0
+Kodi Takarító 1.0.1
 Háttérben futó tárhelyfigyelő szolgáltatás.
 
 Automatikus törlés kizárólag akkor történhet,
@@ -75,16 +75,9 @@ def interval_seconds():
 
 
 def storage_thresholds():
-    """Tárhelyfigyelési küszöbök beolvasása."""
-    min_free_mb = setting_int("min_free_mb", 1536)
+    """A százalékos tárhelyfigyelési küszöb beolvasása."""
     min_free_percent = setting_int("min_free_percent", 10)
-
-    min_free_mb = max(512, min(4096, min_free_mb))
-    min_free_percent = max(1, min(50, min_free_percent))
-
-    min_free_bytes = min_free_mb * 1024 * 1024
-
-    return min_free_bytes, min_free_percent
+    return max(1, min(50, min_free_percent))
 
 
 def format_bytes(value):
@@ -105,11 +98,7 @@ def format_bytes(value):
 
 def storage_is_critical(data):
     """
-    Kevés szabad tárhely ellenőrzése.
-
-    Figyelmeztetés, ha:
-    - a szabad hely a beállított MB érték alatt van, VAGY
-    - a szabad hely aránya a beállított százalék alatt van.
+    Kevés szabad tárhely ellenőrzése kizárólag százalék alapján.
 
     Hibás vagy hiányzó lemezadat esetén nem indít takarítást.
     """
@@ -125,13 +114,9 @@ def storage_is_critical(data):
         return False
 
     free_percent = (disk_free / float(disk_total)) * 100.0
+    min_free_percent = storage_thresholds()
 
-    min_free_bytes, min_free_percent = storage_thresholds()
-
-    return (
-        disk_free < min_free_bytes
-        or free_percent < min_free_percent
-    )
+    return free_percent < min_free_percent
 
 
 def storage_description(data):
@@ -149,15 +134,14 @@ def storage_description(data):
         return "A szabad tárhely nem állapítható meg."
 
     free_percent = (disk_free / float(disk_total)) * 100.0
-    min_free_bytes, min_free_percent = storage_thresholds()
+    min_free_percent = storage_thresholds()
 
     return (
         "Szabad tárhely: %s (%.1f%%)\n"
-        "Beállított alsó határ: %s vagy %d%%"
+        "Beállított alsó határ: %d%%"
         % (
             format_bytes(disk_free),
             free_percent,
-            format_bytes(min_free_bytes),
             min_free_percent
         )
     )

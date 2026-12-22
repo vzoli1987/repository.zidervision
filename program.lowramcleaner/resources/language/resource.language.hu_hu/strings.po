@@ -1,4 +1,3 @@
-
 # Kodi Media Center language file
 # Addon Name: Kodi Takarító
 # Addon id: program.lowramcleaner
@@ -6,16 +5,12 @@
 
 msgid ""
 msgstr ""
-"Project-Id-Version: Kodi Takarító\n"
-"Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"Language-Team: Hungarian\n"
-"Language: hu_HU\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Project-Id-Version: Kodi Takarító\\n"
+"Language: hu_HU\\n"
+"MIME-Version: 1.0\\n"
+"Content-Type: text/plain; charset=UTF-8\\n"
+"Content-Transfer-Encoding: 8bit\\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\\n"
 
 msgctxt "#32000"
 msgid "General settings"
@@ -45,10 +40,6 @@ msgctxt "#32010"
 msgid "Storage check interval"
 msgstr "Tárhelyellenőrzés időköze"
 
-msgctxt "#32011"
-msgid "Minimum free storage space"
-msgstr "Minimális szabad tárhely"
-
 msgctxt "#32012"
 msgid "Minimum free storage percentage"
 msgstr "Minimális szabad tárhely százalékban"
@@ -56,3 +47,11 @@ msgstr "Minimális szabad tárhely százalékban"
 msgctxt "#32013"
 msgid "Automatically clean when storage is low"
 msgstr "Automatikus takarítás kevés tárhely esetén"
+
+msgctxt "#32014"
+msgid "Clean orphan thumbnails (database-checked)"
+msgstr "Árva bélyegképek törlése (adatbázis-ellenőrzéssel)"
+
+msgctxt "#32015"
+msgid "Keep the latest installation ZIP packages"
+msgstr "Legutóbbi telepítő ZIP-ek megőrzése"

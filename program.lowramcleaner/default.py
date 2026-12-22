@@ -1,11 +1,13 @@
-
 # -*- coding: utf-8 -*-
-"""Kodi Takarító 1.0.0 - safe Kodi cache maintenance."""
+"""Kodi Takarító 1.0.3 - protected thumbnails and safe package cleanup."""
 
 import os
 import struct
 import zlib
 import time
+import sqlite3
+import datetime
+from urllib.parse import quote
 
 import xbmc
 import xbmcaddon
@@ -15,7 +17,10 @@ import xbmcvfs
 ADDON = xbmcaddon.Addon()
 AID = ADDON.getAddonInfo("id")
 TAG = "LowRamCleaner: "
-VERSION = "1.0.0"
+VERSION = "1.0.3"
+
+# A bélyegkép-cache törlése biztonsági okból teljesen letiltva.
+THUMBNAIL_CLEANUP_ENABLED = False
 
 try:
     translate = xbmcvfs.translatePath
@@ -134,160 +139,17 @@ def ram_info():
 
 
 # ---------------------------------------------------------
-# KÖNYVTÁR-VIZSGÁLAT
-# ---------------------------------------------------------
-
-def scan_tree(path):
-    """Read-only recursive directory scan."""
-
-    total = 0
-    files_count = 0
-    dirs_count = 0
-    errors = 0
-
-    try:
-        dirs, files = xbmcvfs.listdir(path)
-
-    except Exception as exc:
-        log(
-            "Mappa nem olvasható: %s (%s)" % (path, exc),
-            xbmc.LOGWARNING
-        )
-
-        return 0, 0, 0, 1
-
-    for name in files:
-        try:
-            st = xbmcvfs.Stat(join(path, name))
-
-            total += st.st_size()
-            files_count += 1
-
-        except Exception as exc:
-            errors += 1
-
-            log(
-                "Fájlméret nem olvasható: %s (%s)"
-                % (name, exc),
-                xbmc.LOGWARNING
-            )
-
-    for name in dirs:
-        sub = join(path, name) + "/"
-
-        size, files, subdirs, suberrors = scan_tree(sub)
-
-        total += size
-        files_count += files
-        dirs_count += subdirs + 1
-        errors += suberrors
-
-    return total, files_count, dirs_count, errors
-
-
-# ---------------------------------------------------------
-# TÖRLÉS
-# ---------------------------------------------------------
-
-def remove_tree(path):
-    """
-    Könyvtár tartalmának törlése.
-
-    A függvény csak a targets() által kijelölt
-    engedélyezett könyvtárakra használható.
-    """
-
-    deleted_files = 0
-    deleted_dirs = 0
-    errors = 0
-    freed = 0
-
-    try:
-        dirs, files = xbmcvfs.listdir(path)
-
-    except Exception as exc:
-        log(
-            "Mappa nem olvasható, kihagyva: %s (%s)"
-            % (path, exc),
-            xbmc.LOGWARNING
-        )
-
-        return 0, 0, 1, 0
-
-    for name in files:
-        target = join(path, name)
-
-        try:
-            size = xbmcvfs.Stat(target).st_size()
-
-            if xbmcvfs.delete(target):
-                deleted_files += 1
-                freed += size
-
-            else:
-                errors += 1
-
-                log(
-                    "Nem törölhető: " + target,
-                    xbmc.LOGWARNING
-                )
-
-        except Exception as exc:
-            errors += 1
-
-            log(
-                "Törlési hiba: %s (%s)" % (target, exc),
-                xbmc.LOGWARNING
-            )
-
-    for name in dirs:
-        sub = join(path, name) + "/"
-
-        f, d, e, b = remove_tree(sub)
-
-        deleted_files += f
-        deleted_dirs += d
-        errors += e
-        freed += b
-
-        try:
-            if xbmcvfs.rmdir(sub):
-                deleted_dirs += 1
-
-            else:
-                errors += 1
-
-        except Exception as exc:
-            errors += 1
-
-            log(
-                "Mappatörlési hiba: %s (%s)" % (sub, exc),
-                xbmc.LOGWARNING
-            )
-
-    return deleted_files, deleted_dirs, errors, freed
-
-
-# ---------------------------------------------------------
 # ENGEDÉLYEZETT TÖRLÉSI CÉLPONTOK
 # ---------------------------------------------------------
 
 def targets():
     """
-    Kizárólag két engedélyezett célpont.
-
-    Tilos bővíteni:
-    - special://thumbnails/
-    - special://home/addons/packages/
+    Kizárólag a telepítőcsomagok törlési célpontja.
+    A teljes bélyegkép-cache törlése szándékosan megszűnt.
+    Az árva bélyegképek külön, adatbázis-ellenőrzött eljárással
+    és alapértelmezésben kikapcsolt beállítással kezelhetők.
     """
-
     result = []
-
-    if setting_bool("include_thumbnails", True):
-        result.append((
-            translate("special://thumbnails/"),
-            "Bélyegkép-cache"
-        ))
 
     if setting_bool("include_packages", True):
         result.append((
@@ -296,6 +158,198 @@ def targets():
         ))
 
     return result
+
+
+def texture_cache_references():
+    """
+    A Textures13.db cachedurl értékeinek beolvasása kizárólag
+    olvasási módban. Hiba vagy ismeretlen séma esetén nincs törlés.
+    """
+    db_path = translate("special://database/Textures13.db")
+
+    if not os.path.isfile(db_path):
+        raise RuntimeError("A Textures13.db nem található.")
+
+    uri = "file:%s?mode=ro" % quote(db_path.replace("\\\\", "/"), safe="/:")
+    connection = None
+
+    try:
+        connection = sqlite3.connect(uri, uri=True)
+        columns = [
+            row[1] for row in connection.execute(
+                "PRAGMA table_info(texture)"
+            ).fetchall()
+        ]
+
+        if "cachedurl" not in columns:
+            raise RuntimeError("A texture tábla cachedurl mezője hiányzik.")
+
+        rows = connection.execute(
+            "SELECT cachedurl FROM texture "
+            "WHERE cachedurl IS NOT NULL AND cachedurl != ''"
+        ).fetchall()
+
+    finally:
+        if connection is not None:
+            connection.close()
+
+    references = set()
+    signatures = set()
+
+    for row in rows:
+        value = str(row[0]).replace("\\\\", "/").strip()
+        low = value.lower()
+
+        marker = "thumbnails/"
+        if marker in low:
+            value = value[low.index(marker) + len(marker):]
+
+        while value.startswith("./"):
+            value = value[2:]
+
+        if not value or value.startswith("/") or ".." in value.split("/"):
+            continue
+
+        parts = [part for part in value.split("/") if part]
+        if len(parts) < 2:
+            continue
+
+        ext = os.path.splitext(parts[-1])[1].lower()
+        if ext not in (".jpg", ".jpeg", ".png", ".tbn", ".webp"):
+            continue
+
+        normalized = "/".join(parts).lower()
+        references.add(normalized)
+        signatures.add((len(parts), ext))
+
+    if not references:
+        raise RuntimeError("A Textures13.db nem tartalmaz felismerhető cache-hivatkozásokat.")
+
+    return references, signatures
+
+
+def find_orphan_thumbnails():
+    """
+    A bélyegképek törlése ebben a verzióban teljesen le van tiltva.
+    A Kodi közös cache-ében IPTV-, kedvenc- és kiegészítőikonok is lehetnek.
+    Ezeket nem lehet minden Kodi-adatbázis-változatnál kellő biztonsággal
+    elkülöníteni, ezért a funkció nem jelöl ki és nem töröl fájlokat.
+    """
+    log(
+        "Bélyegképtörlés biztonsági okból letiltva; minden bélyegkép megmarad.",
+        xbmc.LOGINFO
+    )
+    return [], 0, 0
+
+
+def package_candidates(path, keep_latest=3):
+    """
+    Csak a packages mappa közvetlen .zip fájljai közül jelöli ki
+    törlésre a legrégebbieket. Az utolsó N ZIP érintetlen marad.
+    """
+    try:
+        dirs, files = xbmcvfs.listdir(path)
+    except Exception as exc:
+        log("Telepítőcsomag-mappa nem olvasható: %s" % exc, xbmc.LOGWARNING)
+        return [], 1
+
+    items = []
+    errors = 0
+
+    for name in files:
+        if not name.lower().endswith(".zip"):
+            continue
+
+        full = join(path, name)
+        try:
+            stat = xbmcvfs.Stat(full)
+            size = stat.st_size()
+            mtime_attr = getattr(stat, "st_mtime", None)
+            if mtime_attr is None:
+                raise RuntimeError("A fájl módosítási ideje nem olvasható.")
+            mtime = mtime_attr() if callable(mtime_attr) else mtime_attr
+            items.append((full, size, float(mtime)))
+        except Exception as exc:
+            errors += 1
+            log("ZIP-adat nem olvasható, kihagyva: %s (%s)" % (full, exc),
+                xbmc.LOGWARNING)
+
+    items.sort(key=lambda item: item[2], reverse=True)
+    keep_latest = max(0, min(50, int(keep_latest)))
+
+    if errors:
+        # Nem kockáztatunk részleges listából történő törlést.
+        return [], errors
+
+    return items[keep_latest:], 0
+
+
+def delete_candidates_with_progress(candidates, progress, state, title):
+    """Fájlok törlése közös, százalékos folyamatjelzővel."""
+    deleted = 0
+    errors = 0
+    freed = 0
+
+    for path, size, *metadata in candidates:
+        if progress is not None and progress.iscanceled():
+            state["cancelled"] = True
+            break
+
+        state["done"] += 1
+        percent = int(min(100, state["done"] * 100.0 / max(1, state["total"])))
+        filename = os.path.basename(path) or path
+
+        if progress is not None:
+            progress.update(
+                percent,
+                title,
+                "Fájl: %s" % filename,
+                "Törölve: %d / %d" % (deleted, len(candidates))
+            )
+            if progress.iscanceled():
+                state["cancelled"] = True
+                break
+
+        try:
+            if xbmcvfs.delete(path):
+                deleted += 1
+                freed += size
+                log("Törölve: %s" % path)
+            else:
+                errors += 1
+                log("A fájl törlése sikertelen: %s" % path, xbmc.LOGWARNING)
+        except Exception as exc:
+            errors += 1
+            log("Fájltörlési hiba: %s (%s)" % (path, exc), xbmc.LOGWARNING)
+
+    return deleted, 0, errors, freed
+
+
+def remove_orphan_thumbnails(progress=None, state=None):
+    """
+    Biztonsági tiltás: IPTV-, kedvenc- és kiegészítő-bélyegképet nem törlünk.
+    """
+    log(
+        "Árva bélyegképek törlése kihagyva: a bélyegképtörlés le van tiltva.",
+        xbmc.LOGINFO
+    )
+    return 0, 0, 0, 0
+
+
+def remove_old_packages(path, progress=None, state=None):
+    """Telepítő ZIP-ek törlése a legutóbbi N csomag megtartásával."""
+    if state is None:
+        state = {"done": 0, "total": 1, "cancelled": False}
+
+    keep = setting_int("keep_latest_packages", 3, 0, 50)
+    candidates, errors = package_candidates(path, keep)
+
+    if errors:
+        return 0, 0, errors, 0
+
+    return delete_candidates_with_progress(
+        candidates, progress, state, "Telepítő ZIP-ek törlése"
+    )
 
 
 # ---------------------------------------------------------
@@ -309,6 +363,7 @@ def collect_report():
     total_ram, free_ram = ram_info()
 
     rows = []
+    thumbnail_candidates = []
 
     total_bytes = 0
     total_files = 0
@@ -317,7 +372,16 @@ def collect_report():
 
     for path, label in targets():
 
-        size, files, dirs, errors = scan_tree(path)
+        if label == "Telepítő ZIP-ek":
+            candidates, errors = package_candidates(
+                path,
+                setting_int("keep_latest_packages", 3, 0, 50)
+            )
+            size = sum(item[1] for item in candidates)
+            files = len(candidates)
+            dirs = 0
+        else:
+            size, files, dirs, errors = scan_tree(path)
 
         rows.append((
             path,
@@ -333,6 +397,31 @@ def collect_report():
         total_dirs += dirs
         total_errors += errors
 
+    if THUMBNAIL_CLEANUP_ENABLED and setting_bool("clean_orphan_thumbnails", False):
+        thumb_root = translate("special://thumbnails/")
+        try:
+            thumbnail_candidates, thumb_bytes, thumb_errors = find_orphan_thumbnails()
+            rows.append((
+                thumb_root,
+                "Árva bélyegképek (adatbázis alapján)",
+                thumb_bytes,
+                len(thumbnail_candidates),
+                0,
+                thumb_errors
+            ))
+            total_bytes += thumb_bytes
+            total_files += len(thumbnail_candidates)
+            total_errors += thumb_errors
+        except Exception as exc:
+            log("Árva bélyegképek vizsgálata kihagyva: %s" % exc,
+                xbmc.LOGWARNING)
+            rows.append((
+                thumb_root,
+                "Árva bélyegképek – biztonsági okból kihagyva",
+                0, 0, 0, 1
+            ))
+            total_errors += 1
+
     free_percent = (
         free_disk * 100.0 / total_disk
         if total_disk > 0 else 0
@@ -346,6 +435,7 @@ def collect_report():
         "ram_total": total_ram,
         "ram_free": free_ram,
         "rows": rows,
+        "thumbnail_candidates": thumbnail_candidates,
         "bytes": total_bytes,
         "files": total_files,
         "dirs": total_dirs,
@@ -358,14 +448,7 @@ def collect_report():
 # ---------------------------------------------------------
 
 def storage_settings():
-    """Állítható tárhelyhatárok beolvasása."""
-
-    min_free_mb = setting_int(
-        "min_free_mb",
-        1536,
-        512,
-        4096
-    )
+    """A százalékos tárhelyfigyelési küszöb beolvasása."""
 
     min_percent = setting_int(
         "min_free_percent",
@@ -374,24 +457,16 @@ def storage_settings():
         50
     )
 
-    min_free_bytes = min_free_mb * 1024 * 1024
-
     return {
-        "min_free_mb": min_free_mb,
-        "min_free_bytes": min_free_bytes,
         "min_free_percent": min_percent,
     }
 
 
 def storage_is_critical(data):
     """
-    Kevés tárhely ellenőrzése.
+    Kevés szabad tárhely ellenőrzése kizárólag százalék alapján.
 
-    Figyelmeztet, ha:
-    - a szabad tárhely az MB-határ alatt van, VAGY
-    - a szabad tárhely százalékos aránya a határ alatt van.
-
-    Hibás tárhelyadat esetén nem indít takarítást.
+    Hibás vagy hiányzó tárhelyadat esetén nem indít takarítást.
     """
 
     try:
@@ -406,22 +481,12 @@ def storage_is_critical(data):
             "Érvénytelen tárhelyadat, ellenőrzés kihagyva.",
             xbmc.LOGWARNING
         )
-
         return False
 
     free_percent = free_bytes * 100.0 / disk_total
+    min_percent = storage_settings()["min_free_percent"]
 
-    settings = storage_settings()
-
-    low_bytes = (
-        free_bytes < settings["min_free_bytes"]
-    )
-
-    low_percent = (
-        free_percent < settings["min_free_percent"]
-    )
-
-    return low_bytes or low_percent
+    return free_percent < min_percent
 
 
 def storage_status(data):
@@ -432,16 +497,16 @@ def storage_status(data):
 
     return (
         "Szabad tárhely: %s (%.1f%%)\n"
-        "Beállított minimum: %s vagy %d%%"
+        "Beállított minimum: %d%%"
         % (
             human(free_bytes),
             free_percent,
-            human(settings["min_free_bytes"]),
             settings["min_free_percent"]
         )
     )
 
 
+# ---------------------------------------------------------
 # ---------------------------------------------------------
 # JELENTÉS FORMÁZÁSA
 # ---------------------------------------------------------
@@ -472,7 +537,9 @@ def make_report(data, mode="SZIMULÁCIÓ"):
         storage_status(data),
 
         "-" * 54,
-        "VIZSGÁLT TERÜLETEK:",
+        "VIZSGÁLT / TAKARÍTHATÓ TERÜLETEK:",
+        "A telepítő ZIP-ek közül a legutóbbi %d darab megmarad."
+        % setting_int("keep_latest_packages", 3, 0, 50),
     ]
 
     for path, label, size, files, dirs, errors in data["rows"]:
@@ -503,13 +570,40 @@ def make_report(data, mode="SZIMULÁCIÓ"):
 
         "- A Kodi temp mappáját nem töröljük.",
         "- A commoncache.db adatbázishoz nem nyúlunk.",
-        "- A Textures13.db adatbázishoz nem nyúlunk.",
+        "- A Textures13.db adatbázist kizárólag olvassuk, soha nem módosítjuk.",
+        "- MINDEN bélyegképtörlés le van tiltva: IPTV-, kedvenc- és addonikonok védettek.",
+        "- A Kodi kiegészítők eredeti ikonjait és fájljait nem érintjük.",
+        "- A legutóbbi beállított számú telepítő ZIP megmarad.",
         "- Az addon_data mappát nem töröljük.",
         "- Beállítások, addonok és engedélyek érintetlenek.",
         "- Ez a jelentés önmagában nem törölt semmit.",
     ])
 
     return "\n".join(lines)
+
+
+def history_path():
+    profile = translate(ADDON.getAddonInfo("profile"))
+    xbmcvfs.mkdirs(profile)
+    return join(profile, "cleanup_history.log")
+
+
+def append_history(message):
+    try:
+        with open(history_path(), "a", encoding="utf-8") as stream:
+            stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            stream.write("[%s] %s\n" % (stamp, message.replace("\n", " | ")))
+    except Exception as exc:
+        log("Előzmény naplózása nem sikerült: %s" % exc, xbmc.LOGWARNING)
+
+
+def read_history():
+    try:
+        with open(history_path(), "r", encoding="utf-8") as stream:
+            lines = stream.readlines()
+        return "".join(lines[-30:]).strip() or "Még nincs takarítási előzmény."
+    except Exception:
+        return "Még nincs takarítási előzmény."
 
 
 # ---------------------------------------------------------
@@ -584,25 +678,67 @@ def run_cleanup(
     deleted_dirs = 0
     errors = 0
     freed = 0
+    total_candidates = sum(max(0, row[3]) for row in data["rows"])
+    progress = None
+    progress_state = {
+        "done": 0,
+        "total": max(1, total_candidates),
+        "cancelled": False
+    }
 
-    # Csak a targets() által megadott útvonalakon törlünk.
-    for path, label, size, files, dirs, scan_errors in data["rows"]:
+    if total_candidates > 0:
+        try:
+            progress = xbmcgui.DialogProgress()
+            progress.create(
+                "Kodi Takarító",
+                "Takarítás előkészítése..."
+            )
+        except Exception as exc:
+            progress = None
+            log("A folyamatjelző nem indítható: %s" % exc, xbmc.LOGWARNING)
 
-        log("Törlés indul: %s" % label)
+    try:
+        # Csak az engedélyezett, külön ellenőrzött takarítási eljárások futnak.
+        for path, label, size, files, dirs, scan_errors in data["rows"]:
 
-        f, d, e, b = remove_tree(path)
+            if progress_state["cancelled"]:
+                break
+            if not files:
+                continue
 
-        deleted_files += f
-        deleted_dirs += d
-        errors += e
-        freed += b
+            log("Törlés indul: %s" % label)
+
+            if label == "Telepítő ZIP-ek":
+                f, d, e, b = remove_old_packages(path, progress, progress_state)
+            elif label == "Árva bélyegképek (adatbázis alapján)":
+                f, d, e, b = remove_orphan_thumbnails(progress, progress_state)
+            else:
+                log("Ismeretlen takarítási célpont kihagyva: %s" % label,
+                    xbmc.LOGWARNING)
+                continue
+
+            deleted_files += f
+            deleted_dirs += d
+            errors += e
+            freed += b
+
+    finally:
+        if progress is not None:
+            try:
+                progress.close()
+            except Exception:
+                pass
 
     after_total, after_free = disk_info(data["home"])
 
     elapsed = time.time() - started
 
+    status_text = (
+        "A takarítást a felhasználó megszakította."
+        if progress_state["cancelled"] else "Takarítás kész."
+    )
     final = (
-        "Takarítás kész.\n"
+        status_text + "\n"
         "Törölt fájlok: %d\n"
         "Törölt mappák: %d\n"
         "Hibák: %d\n"
@@ -620,6 +756,7 @@ def run_cleanup(
     )
 
     log(final.replace("\n", " | "))
+    append_history("Forrás: %s; %s" % (source, final))
 
     if not silent:
 
@@ -1057,11 +1194,8 @@ class Dashboard(xbmcgui.WindowDialog):
             note_y,
             w - 56,
             22,
-            "Szabad tárhely figyelési küszöb: %s vagy %d%%"
-            % (
-                human(settings["min_free_bytes"]),
-                settings["min_free_percent"]
-            ),
+            "Szabad tárhely figyelési küszöb: %d%%"
+            % settings["min_free_percent"],
             "font12",
             "0xFFFFD27A"
         )
@@ -1164,13 +1298,20 @@ class Dashboard(xbmcgui.WindowDialog):
         elif control_id == self.ids.get(1102):
 
             xbmcgui.Dialog().textviewer(
-                "Kodi Takarító – Részletes jelentés",
+                "Kodi Takarító – Részletes napló",
                 make_report(self.data)
+                + "\n\n--- UTOLSÓ TAKARÍTÁSI ELŐZMÉNYEK ---\n"
+                + read_history()
             )
 
         elif control_id == self.ids.get(1103):
 
             try:
+
+                xbmcgui.Dialog().textviewer(
+                    "Kodi Takarító – Takarítás előnézete",
+                    make_report(self.data, "ELŐNÉZET")
+                )
 
                 approved = xbmcgui.Dialog().yesno(
                     "Kodi Takarító – Takarítás",
