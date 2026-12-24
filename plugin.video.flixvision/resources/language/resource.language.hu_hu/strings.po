@@ -1,0 +1,164 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: hu_HU\n"
+
+msgctxt "#30000"
+msgid "Trending (home page)"
+msgstr "Felkapott filmek (főoldal)"
+
+msgctxt "#30001"
+msgid "Search"
+msgstr "Keresés"
+
+msgctxt "#30002"
+msgid "Next page"
+msgstr "Következő oldal"
+
+msgctxt "#30003"
+msgid "Search for a movie or series"
+msgstr "Film vagy sorozat keresése"
+
+msgctxt "#30004"
+msgid "Trailers and videos"
+msgstr "Előzetesek és videók"
+
+msgctxt "#30005"
+msgid "Choose a video"
+msgstr "Válassz videót"
+
+msgctxt "#30006"
+msgid "No playable video found on this page"
+msgstr "Nem található lejátszható videó ezen az oldalon"
+
+msgctxt "#30007"
+msgid "The YouTube add-on is required for this video"
+msgstr "Ehhez a videóhoz a YouTube kiegészítő szükséges"
+
+msgctxt "#30008"
+msgid "Could not load the page (the site may block automated access)"
+msgstr "Nem sikerült betölteni az oldalt (az oldal blokkolhatja az automatikus elérést)"
+
+msgctxt "#30009"
+msgid "Nothing found"
+msgstr "Nincs találat"
+
+msgctxt "#30010"
+msgid "TV schedule"
+msgstr "TV műsor"
+
+msgctxt "#30011"
+msgid "Streaming providers"
+msgstr "Streaming szolgáltatók"
+
+msgctxt "#30012"
+msgid "People"
+msgstr "Hírességek"
+
+msgctxt "#30100"
+msgid "General"
+msgstr "Általános"
+
+msgctxt "#30101"
+msgid "Cache lifetime (hours, 0 = off)"
+msgstr "Gyorsítótár élettartama (óra, 0 = ki)"
+
+msgctxt "#30102"
+msgid "Debug logging (saves last page to the add-on profile)"
+msgstr "Hibakeresési napló (az utolsó oldalt elmenti az addon profilmappájába)"
+
+msgctxt "#30103"
+msgid "Fetch details and fanart (plot, cast, rating)"
+msgstr "Részletes adatok és fanart letöltése (leírás, szereplők, értékelés)"
+
+msgctxt "#30104"
+msgid "Items per page with full details (0 = none, rest show list data only)"
+msgstr "Részletes adatok száma oldalanként (a többi csak a lista adatait mutatja)"
+
+msgctxt "#30105"
+msgid "List only hosts supported by ResolveURL"
+msgstr "Csak a ResolveURL által támogatott hostok listázása"
+
+msgctxt "#30106"
+msgid "Clear cache"
+msgstr "Gyorsítótár törlése"
+
+msgctxt "#30107"
+msgid "%d cache files deleted"
+msgstr "%d gyorsítótár-fájl törölve"
+
+msgctxt "#30108"
+msgid "Type"
+msgstr "Típus"
+
+msgctxt "#30109"
+msgid "Genre"
+msgstr "Műfaj"
+
+msgctxt "#30110"
+msgid "Rating"
+msgstr "Értékelés"
+
+msgctxt "#30111"
+msgid "Age limit"
+msgstr "Korhatár"
+
+msgctxt "#30112"
+msgid "Year from"
+msgstr "Év -tól"
+
+msgctxt "#30113"
+msgid "Year to"
+msgstr "Év -ig"
+
+msgctxt "#30114"
+msgid "any"
+msgstr "mindegy"
+
+msgctxt "#30115"
+msgid "Country"
+msgstr "Ország"
+
+msgctxt "#30116"
+msgid "Platform"
+msgstr "Platform"
+
+msgctxt "#30117"
+msgid "Keyword"
+msgstr "Kulcsszó"
+
+msgctxt "#30118"
+msgid ">> Search"
+msgstr ">> Keresés"
+
+msgctxt "#30119"
+msgid "Filter search"
+msgstr "Szűrős keresés"
+
+msgctxt "#30120"
+msgid "Movies and series"
+msgstr "Filmek és sorozatok"
+
+msgctxt "#30121"
+msgid "Movies only"
+msgstr "Csak filmek"
+
+msgctxt "#30122"
+msgid "Series only"
+msgstr "Csak sorozatok"
+
+msgctxt "#32000"
+msgid "Sources"
+msgstr "Források"
+
+msgctxt "#32001"
+msgid "Blocked hosts"
+msgstr "Tiltólistás hostok"
+
+msgctxt "#32002"
+msgid "Comma-separated domains; these hosts and subdomains will be hidden and skipped during playback. Default: luluvdo.com,lulustream.com"
+msgstr "Vesszővel elválasztott domainek; ezek a hostok és aldomainjeik nem jelennek meg és nem indulnak el. Alapértelmezés: luluvdo.com,lulustream.com"
+
+msgctxt "#30130"
+msgid "Maximum cache size (MB)"
+msgstr "Gyorsítótár legnagyobb mérete (MB)"

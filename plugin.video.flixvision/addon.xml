@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.video.flixvision" name="FLiX ViSiON" version="1.0.0" provider-name="ViSiON ZiDER">
+  <requires>
+    <import addon="xbmc.python" version="3.0.1" />
+    <import addon="script.module.requests" version="2.27.0" />
+    <import addon="script.module.beautifulsoup4" version="4.8.0" />
+    <import addon="script.module.resolveurl" version="5.1.0" optional="true" />
+    <import addon="script.module.zidervisionurlresolver" version="1.0.0" optional="true" />
+    <import addon="plugin.video.youtube" optional="true" />
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="main.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="hu_HU">Négyforrású filmkatalógus és Mafab-központú sorozatág</summary>
+    <summary lang="en_GB">Four-source movie catalog and Mafab-centered series branch</summary>
+    <description lang="hu_HU">A FLiX ViSiON friss filmfeedje és közös keresése a Mafab.hu, Mozipremierek.hu, Filmek-Sorozatok.hu és CineNuovo.hu oldalakat kezeli, cím/év alapú deduplikálással. A DmdaMedia filmforrás csak egyező IMDb-azonosítóval használható; sorozatai a Mafab-katalógushoz pontos cím- és IMDb-ellenőrzés után kapcsolódnak, évad- és epizódmappákkal, külön forrásválasztóval. A DmdaMedia külső lejátszói alapból kikapcsoltak, a Beállítások / Források menüben engedélyezhetők. A külön Sorozatok ág Mafab-alapú; a Sorozat.cc és más támogatott források pontos cím-/eredeticím-alias egyezés után kapcsolódnak. A mozi- és streamingpremierek, valamint az eredeti forrásmenük megmaradnak. Nem hivatalos közösségi kiegészítő.</description>
+    <description lang="en_GB">FLiX ViSiON's fresh movie feed and unified search cover Mafab.hu, Mozipremierek.hu, Filmek-Sorozatok.hu and CineNuovo.hu, deduplicated by title and year. DmdaMedia movie sources require a matching IMDb ID; its series are attached to the Mafab catalog only after exact title and IMDb checks, with season/episode folders and a separate source picker. DmdaMedia external players are disabled by default and can be enabled in Settings / Sources. The canonical series branch remains Mafab-based; Sorozat.cc and other supported sources are attached only after exact title/original-title alias matching. Theatrical and streaming catalogs and original source menus remain available. Unofficial community add-on.</description>
+    <platform>all</platform>
+    <license>GPL-3.0-or-later</license>
+    <language>hu en</language>
+    <website>https://www.mafab.hu/</website>
+    <source>https://github.com/vzoli1987/repository.zidervision</source>
+    <news>1.0.0 - Első kiadás: filmek (Mafab, Mozipremierek, forrás-adapterek), sorozatok, TV műsor, kereső előzményekkel, gyorsítótár.</news>
+    <assets>
+      <icon>icon.png</icon>
+      <fanart>fanart.jpg</fanart>
+    </assets>
+  </extension>
+</addon>
