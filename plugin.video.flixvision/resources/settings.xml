@@ -44,6 +44,20 @@
           <default>true</default>
           <control type="toggle"/>
         </setting>
+        <setting id="hls_adaptive" type="integer" label="30150">
+          <level>0</level>
+          <default>1</default>
+          <constraints>
+            <options>
+              <option label="30151">0</option>
+              <option label="30152">1</option>
+              <option label="30153">2</option>
+            </options>
+          </constraints>
+          <control type="list" format="string">
+            <heading>30150</heading>
+          </control>
+        </setting>
         <setting id="only_resolvable" type="boolean" label="30105">
           <level>0</level>
           <default>true</default>

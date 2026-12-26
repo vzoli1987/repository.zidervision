@@ -267,8 +267,8 @@ def merge_meta(it, detail):
     return meta
 
 
-def show_items(items, kind, prov='', only=''):
-    metas = load_metas([it['url'] for it in items], everything=bool(only)) if kind != 'video' else {}
+def show_items(items, kind, prov='', only='', full=False):
+    metas = load_metas([it['url'] for it in items], everything=bool(only) or full) if kind != 'video' else {}
     scraper = make_scraper()
     index = scraper.provider_index() if kind != 'video' else {}
     series_known = scraper.series_index() if kind != 'video' else set()
@@ -538,11 +538,38 @@ def tv(date, page, mode='', text=''):
 
 
 def people_menu():
+    add_folder('[B]Keresés névre (színész, rendező...)[/B]', build_url(action='people_search'),
+               title='Keresés névre', icon='search')
     for genre, label in PEOPLE_ROLES:
         add_folder(label, build_url(action='people', genre=genre, page=1), title=label, icon='people')
     add_folder('Születésnapok', build_url(action='people', url=BIRTHDAYS_PAGE, page=1), title='Születésnapok',
                icon='calendar')
     end_dir('files')
+
+
+def people_search(query=''):
+    """Személyek keresése névre: a Mafab keresőoldalának „Hírességek” blokkja, a filmtalálatok nélkül."""
+    if not query:
+        query = xbmcgui.Dialog().input('Színész vagy rendező neve', type=xbmcgui.INPUT_ALPHANUM)
+    if not query:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
+    scraper = make_scraper()
+    try:
+        persons = scraper.search_people(query)
+    except Exception as exc:  # noqa: BLE001
+        log('people search: %s' % exc, xbmc.LOGWARNING)
+        persons = []
+    if not persons:
+        notify('Nincs találat erre a névre: %s' % query)
+    for p in persons:
+        item = xbmcgui.ListItem(label=p['name'])
+        item.getVideoInfoTag().setTitle(p['name'])
+        item.getVideoInfoTag().setPlot(person_plot(p))
+        if p['thumb']:
+            item.setArt({'thumb': p['thumb'], 'poster': p['thumb'], 'icon': p['thumb'], 'fanart': p['thumb']})
+        xbmcplugin.addDirectoryItem(HANDLE, build_url(action='person', url=p['url'], name=p['name']), item, True)
+    end_dir('files', cache=False)
 
 
 def person_plot(p):
@@ -578,12 +605,20 @@ def people(genre='', page=1, url=''):
     end_dir('files', cache=False)
 
 
-def person(url, name=''):
+PERSON_PAGE = 20    # a személy filmjei oldalanként: csak ezekhez töltődik adatlap (borító, leírás)
+
+
+def person(url, name='', page=1):
+    page = max(int(page or 1), 1)
     scraper = make_scraper()
     films, card = scraper.person_films(url)
     if not films:
         notify(tr(30009))
-    show_items([{'url': f['url'], 'title': f['title'], 'thumb': '', 'year': f.get('year')} for f in films], 'film')
+    chunk = films[(page - 1) * PERSON_PAGE:page * PERSON_PAGE]
+    show_items([{'url': f['url'], 'title': f['title'], 'thumb': '', 'year': f.get('year')} for f in chunk], 'film', full=True)
+    if page * PERSON_PAGE < len(films):
+        add_folder('[B]%s >> (%d/%d)[/B]' % (tr(30002), page * PERSON_PAGE, len(films)),
+                   build_url(action='person', url=url, name=name, page=page + 1))
     end_dir('movies', cache=False)
 
 
@@ -801,10 +836,12 @@ def _route(params, action):
         pass
     elif action == 'people_menu':
         people_menu()
+    elif action == 'people_search':
+        people_search(params.get('q', ''))
     elif action == 'people':
         people(params.get('genre', ''), params.get('page'), params.get('url', ''))
     elif action == 'person':
-        person(params['url'], params.get('name', ''))
+        person(params['url'], params.get('name', ''), params.get('page', 1))
     elif action == 'providers':
         providers(params.get('section', ''), params.get('only', ''))
     elif action == 'tv_days':

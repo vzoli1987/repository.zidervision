@@ -766,25 +766,28 @@ def add_movie(entry, metadata=None):
 
     # Put the most useful site-only facts into the plot as well, so skins that
     # do not show every InfoTagVideo field still expose them in the Fanart view.
+    def fact(label, value, color='FFE6ECF2'):
+        return '[COLOR FF8FA1B5]%s:[/COLOR] [COLOR %s][B]%s[/B][/COLOR]' % (label, color, value)
+
     facts = []
     if metadata.get('original_title') and metadata['original_title'].casefold() != title.casefold():
-        facts.append('Eredeti cím: ' + metadata['original_title'])
+        facts.append(fact('Eredeti cím', metadata['original_title'], 'FF7DC8D2'))
     if year_value:
-        facts.append('Gyártás éve: %s' % year_value)
+        facts.append(fact('Gyártás éve', year_value, 'FFD9B15F'))
     if metadata.get('age_limit'):
-        facts.append('Korhatár: ' + metadata['age_limit'])
+        facts.append(fact('Korhatár', metadata['age_limit'], 'FFFF9E64'))
     if metadata.get('runtime_minutes'):
-        facts.append('Játékidő: %s perc' % metadata['runtime_minutes'])
+        facts.append(fact('Játékidő', '%s perc' % metadata['runtime_minutes'], 'FF66CC88'))
     if metadata.get('directors'):
-        facts.append('Rendező: ' + ', '.join(metadata['directors']))
+        facts.append(fact('Rendező', ', '.join(metadata['directors']), 'FF77B5FF'))
     if metadata.get('cast'):
-        facts.append('Főszereplők: ' + ', '.join(metadata['cast'][:8]))
+        facts.append(fact('Főszereplők', ', '.join(metadata['cast'][:8]), 'FFE0A6FF'))
     if metadata.get('distributor'):
-        facts.append('Forgalmazó: ' + metadata['distributor'])
+        facts.append(fact('Forgalmazó', metadata['distributor'], 'FF9AA6B2'))
     if metadata.get('premiered'):
-        facts.append('Premier: ' + metadata['premiered'])
+        facts.append(fact('Premier', metadata['premiered'], 'FFD9B15F'))
     if facts:
-        info['plot'] = (plot + '\n\n' if plot else '') + '  |  '.join(facts)
+        info['plot'] = ('[COLOR FFE6ECF2]%s[/COLOR]\n\n' % plot if plot else '') + '\n'.join(facts)
     item = xbmcgui.ListItem(
         label='[COLOR FFD9B15F]%s[/COLOR]' % title,
         label2='[COLOR FF7DC8D2]%s[/COLOR]' % subtitle if subtitle else ''
@@ -1726,6 +1729,18 @@ def play_sources(token, start_index):
     if start_index >= len(sources):
         xbmcgui.Dialog().notification('Mozipremierek.hu', 'A kiválasztott forrássor már nem érhető el.', xbmcgui.NOTIFICATION_WARNING)
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        return
+
+    if sources[start_index].get('open_url'):
+        # másik bővítmény saját nézete (pl. NetMozi): megnyitás, nem lejátszás; folyamatjelző nélkül
+        xbmc.log('%s opening %s for row %d' % (ADDON_ID, sources[start_index].get('adapter_name', ''), start_index + 1), xbmc.LOGINFO)
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        time.sleep(0.4)
+        deadline = time.time() + 4
+        while time.time() < deadline and xbmc.getCondVisibility(
+                'System.HasModalDialog | Window.IsActive(busydialog) | Window.IsActive(busydialognocancel)'):
+            time.sleep(0.15)
+        xbmc.executebuiltin('ActivateWindow(Videos,"%s",return)' % sources[start_index]['open_url'])
         return
 
     progress = BackgroundProgress('Forrás ellenőrzése - %s' % title, 'Lejátszható host keresése indul...')

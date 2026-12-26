@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import uuid
 from difflib import SequenceMatcher
 from urllib.error import HTTPError, URLError
@@ -132,39 +133,60 @@ def quality_counts():
     return {'4K': 0, '1080p': 0, '720p': 0, 'HD': 0, 'SD': 0, 'DVD': 0, 'CAM': 0, 'Egyéb': 0, 'Összesen': 0}
 
 
+_ORIGINAL_LANG_RE = re.compile(r'(?<![a-z])(en|eng|angol|english|eredeti|original|nemet|german|olasz|spanyol|francia|orosz|torok|'
+                               r'kinai|koreai|japan)(?![a-z])')
+_HUNGARIAN_LANG_RE = re.compile(r'(?<![a-z])(hu|hun|hungarian|magyar|szinkron|szinkronos|hang|dub|dubbed)(?![a-z])')
+
+
 def source_language_rank(source):
     """0 magyar szinkron / HU, 1 ismeretlen, 2 magyar felirat, 3 eredeti nyelv felirat nélkül."""
     language = str(source.get('language', '') or '').casefold()
     if not language.strip():
         return 1
+    folded = unicodedata.normalize('NFKD', language).encode('ascii', 'ignore').decode('ascii')
     if 'nincs magyar felirat' in language or 'eredeti' in language:
         return 3
-    if 'felirat' in language:
+    if 'felirat' in language or 'sub' in folded.split():
         return 2
-    return 0
+    if _HUNGARIAN_LANG_RE.search(folded):
+        return 0
+    if _ORIGINAL_LANG_RE.search(folded):
+        return 3       # pl. „EN”, „Angol”: nem magyar hang, és felirat sincs jelölve
+    return 1           # ismeretlen szöveg: nem állítjuk magyar szinkronnak
+
+
+def quality_rank(quality):
+    """Kisebb = jobb. Felbontás szerint, a rip-típusokat (BluRay, WEB-DL, HDTV, DVDRip...) is besorolja."""
+    q = str(quality or '').upper()
+    if 'CAM' in q or q.strip() in ('TS', 'TC', 'TELESYNC', 'MOZIS') or 'HDTS' in q:
+        return 7       # a HDCAM is CAM, nem HD
+    heights = [int(h) for h in re.findall(r'\d{3,4}\s*X\s*(\d{3,4})', q)]          # 1280x720 -> 720
+    if not heights:
+        heights = [int(h) for h in re.findall(r'(\d{3,4})\s*P?(?![0-9])', q) if 240 <= int(h) <= 4320]
+    height = max(heights) if heights else 0
+    if '2160' in q or '4K' in q or 'UHD' in q or height >= 2000:
+        return 0
+    if '1440' in q or '2K' in q:
+        return 1
+    if height >= 1000 or 'FULLHD' in q.replace(' ', '') or 'FHD' in q or '1080' in q:
+        return 2
+    if height >= 700:
+        return 3
+    if re.search(r'BLU[- ]?RAY|BDRIP|BRRIP|WEB[- ]?DL|WEBRIP', q):
+        return 3.5     # felbontás nélkül is jó forrás
+    if 'HD' in q:
+        return 4
+    if 'DVD' in q or height >= 540:
+        return 5
+    if height or 'SD' in q or 'TVRIP' in q or 'VHS' in q:
+        return 6
+    return 8
 
 
 def source_quality_sort_key(source):
     quality = str(source.get('quality', '') or '').upper()
-    cam = 'CAM' in quality or quality.strip() in ('TS', 'TC')      # a HDCAM is CAM, nem HD
-    if cam:
-        rank = 7
-    elif '2160' in quality or '4K' in quality or 'UHD' in quality:
-        rank = 0
-    elif '1440' in quality or '2K' in quality:
-        rank = 1
-    elif '1080' in quality:
-        rank = 2
-    elif '720' in quality:
-        rank = 3
-    elif 'HD' in quality:
-        rank = 4
-    elif 'DVD' in quality:
-        rank = 5
-    elif '480' in quality or '360' in quality or 'SD' in quality:
-        rank = 6
-    else:
-        rank = 8
+    rank = quality_rank(quality)
+    cam = rank == 7
     # CAM-felvételek leghátul; előttük a feliratos / eredeti nyelvű sorok; elöl a szinkronosak
     language_rank = source_language_rank(source)
     return (
@@ -742,6 +764,20 @@ def autoplay_single(url):
     return True
 
 
+EPISODE_SEARCH = None       # {'series','season','episode'}: egy részhez a „Keresés a hostokon” sor
+
+
+def _episode_search_row():
+    info = EPISODE_SEARCH
+    if not info:
+        return
+    item = xbmcgui.ListItem(label='[COLOR FF55C7C2]Keresés a hostokon (OK.RU, INDAVIDEO, VK VIDEO, VIDEA): %s. évad %s. rész[/COLOR]'
+                            % (info['season'], info['episode']))
+    item.setProperty('IsPlayable', 'false')
+    xbmcplugin.addDirectoryItem(HANDLE, plugin_url('episode_hostsearch', series=info['series'], season=info['season'],
+                                                   episode=info['episode'], title=info.get('title', '')), item, True)
+
+
 def render_host_rows(title, sources, cancelled=False, errors=None, respect_only_resolvable=True):
     errors = errors or []
     hidden = 0
@@ -768,16 +804,51 @@ def render_host_rows(title, sources, cancelled=False, errors=None, respect_only_
         item = xbmcgui.ListItem(label='[COLOR FF9AA6B2]%s[/COLOR]' % message)
         item.setProperty('IsPlayable', 'false')
         xbmcplugin.addDirectoryItem(HANDLE, plugin_url('noop'), item, False)
+        _episode_search_row()
         return
 
     token = save_source_queue(title, sources)
-    if len(sources) == 1:
+    if len(sources) == 1 and not EPISODE_SEARCH:
         autoplay_single(plugin_url('play_sources', token=token, index=0))
         return
     stats = _stats_load()
     for index, source in enumerate(sources):
         item = build_host_item(source, title, META, stats)
         xbmcplugin.addDirectoryItem(HANDLE, plugin_url('play_sources', token=token, index=index), item, False)
+    _episode_search_row()
+
+
+def hls_adaptive_mode():
+    """0 = ki, 1 = csak a Vidara-féle HLS, 2 = minden HLS forrás az inputstream.adaptive-on át."""
+    try:
+        return int(ADDON.getSettingInt('hls_adaptive'))
+    except (TypeError, ValueError):
+        return 1
+
+
+def apply_hls_adaptive(stream, host):
+    """A HLS (.m3u8) adást az inputstream.adaptive játssza (háttérben tölt előre, újrapróbál), nem az ffmpeg
+    soros HLS-olvasója; ez utóbbi minden lassú szeletnél megakad. Visszaad: az eredeti stream-et, vagy
+    {'path': url, 'props': {...}} szótárt. Ha az inputstream.adaptive nincs meg, minden marad a régi."""
+    mode = hls_adaptive_mode()
+    if not mode or not isinstance(stream, str):
+        return stream
+    url, _sep, headers = stream.partition('|')
+    if '.m3u8' not in urlparse(url).path.lower():
+        return stream
+    if mode == 1 and 'vidara' not in ('%s %s' % (host, headers)).lower():
+        return stream
+    try:
+        if not xbmc.getCondVisibility('System.HasAddon(inputstream.adaptive)'):
+            return stream
+    except Exception:  # noqa: BLE001
+        return stream
+    props = {'inputstream': 'inputstream.adaptive', 'inputstream.adaptive.manifest_type': 'hls'}
+    if headers:
+        props['inputstream.adaptive.manifest_headers'] = headers
+        props['inputstream.adaptive.stream_headers'] = headers
+    xbmc.log('%s HLS lejátszás az inputstream.adaptive-on át (%s)' % (ADDON_ID, host), xbmc.LOGINFO)
+    return {'path': url, 'props': props}
 
 
 def resolved_stream_url(result):
@@ -939,14 +1010,20 @@ def build_host_item(source, title, meta=None, stats=None):
     if _TRUST_TEXT[trust][0]:
         label += '   ' + _TRUST_TEXT[trust][0]
     item = xbmcgui.ListItem(label=label, label2=language_badge(source))
-    plot = ['[B]%s[/B]' % host,
-            'Forrás: %s' % provider,
-            'Minőség (a forrásoldal szerint): %s' % quality,
-            'Nyelv (a forrásoldal szerint): %s' % (_plain(source_details_text(source)) or 'nincs megadva'),
-            'Megbízhatóság: %s' % _TRUST_TEXT[trust][1]]
+    lang_rank = source_language_rank(source)
+    lang_color = {0: 'FF66CC88', 1: 'FF9AA6B2', 2: 'FF77B5FF', 3: 'FFFFB86C'}.get(lang_rank, 'FF9AA6B2')
+    trust_color = {'good': 'FF66CC88', 'bad': 'FFFF7777'}.get(trust, 'FF9AA6B2')
+    muted = 'FF8FA1B5'
+    plot = ['[COLOR FFFFFFFF][B]%s[/B][/COLOR]' % host,
+            '[COLOR %s]Forrás:[/COLOR] [COLOR FFD9B15F][B]%s[/B][/COLOR]' % (muted, provider),
+            '[COLOR %s]Minőség:[/COLOR] [COLOR %s][B]%s[/B][/COLOR] [COLOR FF6B7787](a forrásoldal szerint)[/COLOR]' % (
+                muted, quality_color(quality), quality),
+            '[COLOR %s]Nyelv:[/COLOR] [COLOR %s][B]%s[/B][/COLOR] [COLOR FF6B7787](a forrásoldal szerint)[/COLOR]' % (
+                muted, lang_color, _plain(source_details_text(source)) or 'nincs megadva'),
+            '[COLOR %s]Megbízhatóság:[/COLOR] [COLOR %s]%s[/COLOR]' % (muted, trust_color, _TRUST_TEXT[trust][1])]
     if meta.get('plot'):
         plot.append('')
-        plot.append(meta['plot'])
+        plot.append('[COLOR FFE6ECF2]%s[/COLOR]' % meta['plot'])
     info = {'title': title, 'mediatype': 'movie', 'plot': '\n'.join(plot)}
     if meta.get('year'):
         info['year'] = meta['year']
@@ -1088,6 +1165,20 @@ def play_sources(token, start_index):
     if start_index >= len(sources):
         xbmcgui.Dialog().notification('Mafab.hu', 'A kiválasztott forrássor már nem érhető el.', xbmcgui.NOTIFICATION_WARNING)
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        return
+
+    if sources[start_index].get('open_url'):
+        # másik bővítmény saját lista-/kereső nézete (pl. NetMozi): nem lejátszás, hanem megnyitás;
+        # folyamatjelző nélkül, mert nyitott modális ablak mellett a Kodi elutasítja az ablakváltást
+        open_url = sources[start_index]['open_url']
+        xbmc.log('%s opening %s for row %d' % (ADDON_ID, sources[start_index].get('adapter_name', ''), start_index + 1), xbmc.LOGINFO)
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        time.sleep(0.4)
+        deadline = time.time() + 4
+        while time.time() < deadline and xbmc.getCondVisibility(
+                'System.HasModalDialog | Window.IsActive(busydialog) | Window.IsActive(busydialognocancel)'):
+            time.sleep(0.15)
+        xbmc.executebuiltin('ActivateWindow(Videos,"%s",return)' % open_url)
         return
 
     progress = PausableProgress()
@@ -1243,7 +1334,13 @@ def play_sources(token, start_index):
                 if available:
                     xbmc.log('%s resolved row %d (%s / %s)' % (ADDON_ID, index + 1, adapter_name, host), xbmc.LOGINFO)
                     progress.update(100, '[COLOR FF55C7C2]Forrás használható - lejátszás indítása:[/COLOR] [COLOR FFD9B15F]%s[/COLOR]' % host)
-                    item = xbmcgui.ListItem(label=title, path=stream)
+                    stream = apply_hls_adaptive(stream, host)
+                    item = xbmcgui.ListItem(label=title, path=stream.get('path') if isinstance(stream, dict) else stream)
+                    if isinstance(stream, dict):
+                        for key, value in stream['props'].items():
+                            item.setProperty(key, value)
+                        item.setMimeType('application/vnd.apple.mpegurl')
+                        item.setContentLookup(False)
                     item.setProperty('IsPlayable', 'true')
                     art = queue.get('art')
                     if isinstance(art, dict) and art:

@@ -46,7 +46,7 @@ def _open(request, timeout, allowed_redirect_hosts=None):
     return opener.open(request, timeout=timeout)
 
 
-def get(url, headers=None, timeout=15, allowed_redirect_hosts=None):
+def get(url, headers=None, timeout=15, allowed_redirect_hosts=None, encoding='utf-8'):
     request_headers = {'User-Agent': UA, 'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.7'}
     if headers:
         request_headers.update(headers)
@@ -54,7 +54,7 @@ def get(url, headers=None, timeout=15, allowed_redirect_hosts=None):
     try:
         with timed('GET %s' % url[:90]):
             with _open(request, timeout, allowed_redirect_hosts) as response:
-                body = response.read().decode('utf-8', 'replace')
+                body = response.read().decode(encoding, 'replace')
                 final_url = response.geturl()
     except (HTTPError, URLError, TimeoutError, OSError) as exc:
         headers = getattr(exc, 'headers', None)

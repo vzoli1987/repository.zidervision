@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.flixvision" name="FLiX ViSiON" version="1.0.42" provider-name="ViSiON ZiDER">
+<addon id="plugin.video.flixvision" name="FLiX ViSiON" version="1.0.70" provider-name="ViSiON ZiDER">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
     <import addon="script.module.requests" version="2.27.0" />
@@ -22,6 +22,35 @@
     <website>https://www.mafab.hu/</website>
     <source>https://github.com/vzoli1987/repository.zidervision</source>
     <news>
+1.0.70 - Új adapter: WEB (DuckDuckGo-keresés kulcs nélkül, csak dailymotion / rumble / youtube teljes film találatok; ellenőrző oldalt nem kerül meg).
+1.0.69 - FILMI.HU sorozatok: keresés, évadok, részek és host-források (a sorozatoldal részlistájából).
+1.0.68 - Új adapter: FILMI.HU (StreamShark „filmy” forrása; keresés cím szerint, beágyazott videa.hu/egyéb hostok).
+1.0.67 - Filmlista bal oldali leírása színezve: a tények (eredeti cím, év, korhatár, játékidő, rendező, szereplők) külön sorban, külön színnel.
+1.0.66 - Hostlista bal oldali leírás színezve (forrás, minőség, nyelv, megbízhatóság külön színnel).
+1.0.65 - Hostlista sorrend: a minőség pontosabban számít (Full HD / 1920x1080 = 1080p, BluRay/WEB-DL a 720p és HD közé, DVD/576p, SD), nem esik minden felismeretlen címke a lista aljára.
+1.0.64 - Új adapter: VIDEA (videa.hu feltöltések cím szerint, az epizódkeresőben is).
+1.0.63 - NETMOZI gomb: a „Friss és népszerű filmek” (Mozipremierek) lista saját lejátszója is ismeri a megnyitás-sort.
+1.0.62 - NETMOZI gomb: a megnyitás már a folyamatjelző létrehozása NÉLKÜL, a lejátszási kérés lezárása után történik (a Kodi nyitott párbeszédablak mellett elutasítja az ablakváltást).
+1.0.61 - NETMOZI gyorsgomb javítás: a megnyitás előtt bezárja a folyamatjelzőt (különben a Kodi „active modal dialogs” miatt elutasította az ablakváltást).
+1.0.60 - NETMOZI gyorsgomb: a host-listában „NetMozi bővítmény (megnyitás)” sor nyitja a telepített NetMozi bővítményt a film címére keresve (belépést/captchát a NetMozi kezel).
+1.0.59 - Nyelvjelvény: az „EN/Angol/eredeti” jelölésű forrás nem számít magyar szinkronnak, az ismeretlen szöveg „nyelv ismeretlen” (korábban minden nem üres szöveg magyarnak számított).
+1.0.58 - Színészkeresés javítás: a Mafab keresőoldalának „Hírességek” blokkja (h2 név, src kép) most olvasható, és filmtalálat nélkül is működik.
+1.0.57 - Borítókép javítás: ahol a Mafab og:image-e csak általános kép (pl. Gravitáció), a film saját plakátját veszi az adatlapról.
+1.0.56 - Személy filmjei: oldalanként 20, mindegyikhez borító és leírás töltődik (korábban csak az első párhoz), „Következő” lapozóval.
+1.0.55 - Főmenü: SZÍNÉSZEK, RENDEZŐK (keresés névre, népszerű személyek, születésnapok); a személy filmjei listázva.
+1.0.54 - Javítás: a részkeresés („Keresés a hostokon”) hibásan importálta az adaptereket, ezért mindig 0 találatot adott.
+1.0.53 - Sorozat-részeknél új „Keresés a hostokon” sor: az OK.RU, INDAVIDEO és VK VIDEO feltöltések között keresi a részt a feltöltő S01E02 / „1. évad 2. rész” jelölése alapján.
+1.0.52 - Új beállítás: HLS lejátszás az inputstream.adaptive-on át (alapból a Vidara-féle HLS-re). Az ffmpeg soros HLS-olvasója minden lassú szeletnél megakadt, az adaptive előre tölt és újrapróbál.
+1.0.51 - VK VIDEO kereső adapter (vkvideo.ru feltöltések cím szerint, játékfilm hosszúságú találatok; lejátszás a ZiderVision/ResolveURL VK feloldóval).
+1.0.50 - A filmes listák minden elemének Mafab-adatlapját megnézi (akkor is, ha a kártyán van leírás és kép), így a sorozat nem csúszik be a filmek közé.
+1.0.49 - Streaming premierek / filmes listák: a sorozat (és a sorozat évadlapja, pl. „A mi kis falunk”) kiesik a filmek közül; a Mafab-adatlap felismerése bővült (évadlap, „Legjobbra értékelt epizódok”).
+1.0.48 - Új forrás: INDAVIDEO keresés (a film címére keres az indavideo.hu feltöltései között, ugyanazzal a szűréssel, mint az OK.RU: játékfilm hossz, cím minden szava, nem előzetes/epizód/folytatás). Az OK.RU szűrője a címhez nem tartozó kis számot (folytatás) is kiejti.
+1.0.47 - Új forrás: OK.RU keresés: a film címére (és évére) keres az ok.ru feltöltései között; csak játékfilm hosszú (60+ perc), a címet és évet tartalmazó találatok maradnak (előzetes, kritika, epizód kiesik), a „teljes film / HUN / szinkron” jelzésűek elöl.
+1.0.46 - Új sorozatforrás: SOROZAT365 (sorozat365.hu): keresés, évadok, epizódok, a lejátszó-hostok (Waaw, Voe, Vtbe stb.) az srzt.hu forráslistájából; az ujjlenyomatos/reklámkapus hostokat (sbot) kihagyja.
+1.0.45 - Új forrás: MOZIGO24 (mozigo24.hu, filmek; a keresés és a lejátszó-link az oldal saját munkamenetével és XSRF-fejlécével megy).
+1.0.44 - Új forrás: JOBBMINTATV (jobbmintatv.pro) filmekhez és sorozatokhoz (videa / indavideo lejátszók; az oldal ISO-8859-2 kódolását kezeli).
+1.0.43 - HDMOZI sorozatok: keresés, évad- és epizódlisták, lejátszók (a sorozatkeresésben is megjelenik).
+1.0.42 - Új forrás: HDMOZI (hdmozi.hu, filmek; mozis hangos és feliratos lejátszók, a beágyazott linkeket az oldal saját végpontján kéri le).
 1.0.41 - MOVIEDRIVE ideiglenesen kikapcsolva: az oldal visszaszámláló oldalt mutat (január 1-jén újraindul).
 1.0.40 - MOVIEDRIVE: diagnosztikai napló, ha az API nem JSON-t ad.
 1.0.39 - Visszalépés gyorsítása: a filmlisták és a közös keresés eredménye 10 percig gyorsítótárban marad, így nem töltődik újra 14-30 másodpercig.

@@ -166,3 +166,19 @@ msgstr "Maximum cache size (MB)"
 msgctxt "#30141"
 msgid "Visual full-screen host search window"
 msgstr "Visual full-screen host search window"
+
+msgctxt "#30150"
+msgid "HLS playback through inputstream.adaptive"
+msgstr "HLS playback through inputstream.adaptive"
+
+msgctxt "#30151"
+msgid "Off (ffmpeg player)"
+msgstr "Off (ffmpeg player)"
+
+msgctxt "#30152"
+msgid "Vidara-type HLS only"
+msgstr "Vidara-type HLS only"
+
+msgctxt "#30153"
+msgid "Every HLS source"
+msgstr "Every HLS source"

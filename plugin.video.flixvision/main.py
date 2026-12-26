@@ -50,6 +50,34 @@ from resources.lib.adapters.refilmek import (
     get_seasons as refilmek_get_seasons, get_series_title_keys as refilmek_get_series_title_keys,
     is_season_url as refilmek_is_season_url, search_series as refilmek_search_series,
 )
+from resources.lib.adapters.hdmozi import (
+    SERIES_ADAPTER_ID as HDMOZI_ADAPTER_ID, BASE_URL as HDMOZI_BASE_URL,
+    SITE_ID as HDMOZI_SITE_ID, SITE_NAME as HDMOZI_SITE_NAME,
+    get_episode_sources as hdmozi_get_episode_sources, get_episodes as hdmozi_get_episodes,
+    get_seasons as hdmozi_get_seasons, get_series_title_keys as hdmozi_get_series_title_keys,
+    is_season_url as hdmozi_is_season_url, search_series as hdmozi_search_series,
+)
+from resources.lib.adapters.jobbmintatv import (
+    SERIES_ADAPTER_ID as JOBBMINTATV_ADAPTER_ID, BASE_URL as JOBBMINTATV_BASE_URL,
+    SITE_ID as JOBBMINTATV_SITE_ID, SITE_NAME as JOBBMINTATV_SITE_NAME,
+    get_episode_sources as jobbmintatv_get_episode_sources, get_episodes as jobbmintatv_get_episodes,
+    get_seasons as jobbmintatv_get_seasons, get_series_title_keys as jobbmintatv_get_series_title_keys,
+    is_season_url as jobbmintatv_is_season_url, search_series as jobbmintatv_search_series,
+)
+from resources.lib.adapters.sorozat365 import (
+    SERIES_ADAPTER_ID as SOROZAT365_ADAPTER_ID, BASE_URL as SOROZAT365_BASE_URL,
+    SITE_ID as SOROZAT365_SITE_ID, SITE_NAME as SOROZAT365_SITE_NAME,
+    get_episode_sources as sorozat365_get_episode_sources, get_episodes as sorozat365_get_episodes,
+    get_seasons as sorozat365_get_seasons, get_series_title_keys as sorozat365_get_series_title_keys,
+    is_season_url as sorozat365_is_season_url, search_series as sorozat365_search_series,
+)
+from resources.lib.adapters.filmi_series import (
+    SERIES_ADAPTER_ID as FILMIHU_ADAPTER_ID, BASE_URL as FILMIHU_BASE_URL,
+    SITE_ID as FILMIHU_SITE_ID, SITE_NAME as FILMIHU_SITE_NAME,
+    get_episode_sources as filmihu_get_episode_sources, get_episodes as filmihu_get_episodes,
+    get_seasons as filmihu_get_seasons, get_series_title_keys as filmihu_get_series_title_keys,
+    is_season_url as filmihu_is_season_url, search_series as filmihu_search_series,
+)
 from resources.lib.adapters.mozipont import (
     SERIES_ADAPTER_ID as MOZIPONT_ADAPTER_ID, BASE_URL as MOZIPONT_BASE_URL,
     SITE_ID as MOZIPONT_SITE_ID, SITE_NAME as MOZIPONT_SITE_NAME,
@@ -102,6 +130,30 @@ REFILMEK_CONFIG = {
     'adapter_id': REFILMEK_ADAPTER_ID,
     'catalog_id': 'catalog-refilmek',
 }
+HDMOZI_CONFIG = {
+    'name': HDMOZI_SITE_NAME,
+    'base': HDMOZI_BASE_URL,
+    'adapter_id': HDMOZI_ADAPTER_ID,
+    'catalog_id': 'catalog-hdmozi',
+}
+JOBBMINTATV_CONFIG = {
+    'name': JOBBMINTATV_SITE_NAME,
+    'base': JOBBMINTATV_BASE_URL,
+    'adapter_id': JOBBMINTATV_ADAPTER_ID,
+    'catalog_id': 'catalog-jobbmintatv',
+}
+SOROZAT365_CONFIG = {
+    'name': SOROZAT365_SITE_NAME,
+    'base': SOROZAT365_BASE_URL,
+    'adapter_id': SOROZAT365_ADAPTER_ID,
+    'catalog_id': 'catalog-sorozat365',
+}
+FILMIHU_CONFIG = {
+    'name': FILMIHU_SITE_NAME,
+    'base': FILMIHU_BASE_URL,
+    'adapter_id': FILMIHU_ADAPTER_ID,
+    'catalog_id': 'catalog-filmihu',
+}
 SERIES_SOURCE_CONFIGS[SRZT_SITE_ID] = {
     'name': SRZT_SITE_NAME,
     'base': SRZT_BASE_URL,
@@ -114,6 +166,14 @@ SERIES_SITE_ID_BY_ADAPTER[DMDAMEDIA_ADAPTER_ID] = DMDAMEDIA_SITE_ID
 SERIES_SITE_ID_BY_ADAPTER[FILMEZEK_ADAPTER_ID] = FILMEZEK_SITE_ID
 SERIES_SITE_ID_BY_ADAPTER[MOZIPONT_ADAPTER_ID] = MOZIPONT_SITE_ID
 SERIES_SITE_ID_BY_ADAPTER[SRZT_ADAPTER_ID] = SRZT_SITE_ID
+SERIES_SOURCE_CONFIGS[HDMOZI_SITE_ID] = HDMOZI_CONFIG
+SERIES_SITE_ID_BY_ADAPTER[HDMOZI_ADAPTER_ID] = HDMOZI_SITE_ID
+SERIES_SOURCE_CONFIGS[JOBBMINTATV_SITE_ID] = JOBBMINTATV_CONFIG
+SERIES_SITE_ID_BY_ADAPTER[JOBBMINTATV_ADAPTER_ID] = JOBBMINTATV_SITE_ID
+SERIES_SOURCE_CONFIGS[SOROZAT365_SITE_ID] = SOROZAT365_CONFIG
+SERIES_SITE_ID_BY_ADAPTER[SOROZAT365_ADAPTER_ID] = SOROZAT365_SITE_ID
+SERIES_SOURCE_CONFIGS[FILMIHU_SITE_ID] = FILMIHU_CONFIG
+SERIES_SITE_ID_BY_ADAPTER[FILMIHU_ADAPTER_ID] = FILMIHU_SITE_ID
 # REFILMEK is not enabled (Cloudflare challenge for non-browser clients): to enable, add
 # SERIES_SOURCE_CONFIGS[REFILMEK_SITE_ID] = REFILMEK_CONFIG and SERIES_SITE_ID_BY_ADAPTER[REFILMEK_ADAPTER_ID] = REFILMEK_SITE_ID
 
@@ -165,6 +225,8 @@ def show_root():
     )
     add_root_folder('[COLOR FF66CC88][B]SZŰRŐS KERESÉS[/B][/COLOR]', 'filter', app='mafab',
                     plot='Mafab-szűrő: műfaj, értékelés, korhatár, évek, ország, szolgáltató, kulcsszó; film, sorozat vagy mindkettő.')
+    add_root_folder('[COLOR FFE8A0BF][B]SZÍNÉSZEK, RENDEZŐK[/B][/COLOR]', 'people_menu', app='mafab',
+                    plot='Keresés színész vagy rendező nevére, népszerű személyek, születésnapok; a személyhez tartozó filmek listája.')
     add_root_folder('[COLOR FFD9B15F][B]TV MŰSOR[/B][/COLOR]', 'tv_days', app='mafab',
                     plot='Mai és következő napok tévéműsora: csak filmek és sorozatok, FILM / SOROZAT jelöléssel.')
     finish('files')
@@ -834,11 +896,12 @@ def _show_catalog_results(groups, errors=None, empty_message='Nem található fi
     finish('tvshows' if kind == 'series' else 'movies', cache_to_disc=False)
 
 
-def _enrich_catalog_groups(groups):
+def _enrich_catalog_groups(groups, detect_series=False):
     """Fill missing visible Mafab card metadata using the legacy list loader/cache."""
     candidates = {}
     for group in groups:
-        if group.get('plot') and mozi_genres.poster_rank(group.get('poster')) >= 500:
+        if (not detect_series and group.get('plot')
+                and mozi_genres.poster_rank(group.get('poster')) >= 500):
             continue        # van leírás és elég éles plakát
         for source in group.get('movies') or []:
             if source.get('adapter_id') != 'catalog-mafab':
@@ -852,7 +915,7 @@ def _enrich_catalog_groups(groups):
 
     # load_metas applies the existing fetch_meta/meta_limit settings, parallel
     # requests and the seven-day Mafab details cache used by the working addon.
-    metas = mafab_app.load_metas(list(candidates))
+    metas = mafab_app.load_metas(list(candidates), everything=detect_series)
     for url, (group, source) in candidates.items():
         meta = metas.get(url) or {}
         parsed_url = urlparse(url)
@@ -874,6 +937,8 @@ def _enrich_catalog_groups(groups):
             source['poster'] = meta.get('poster') or ''
         if not source.get('fanart'):
             source['fanart'] = meta.get('fanart') or meta.get('poster') or ''
+        if meta.get('is_series') is True:
+            group['_series'] = True         # az adatlap szerint sorozat (vagy évadlap): a filmes listából kiesik
 
 
 def _render_catalog_page(groups, token, page, kind='film'):
@@ -885,7 +950,9 @@ def _render_catalog_page(groups, token, page, kind='film'):
     page = min(max(1, page), pages)
     start = (page - 1) * CATALOG_PAGE_SIZE
     visible_groups = groups[start:start + CATALOG_PAGE_SIZE]
-    _enrich_catalog_groups(visible_groups)
+    _enrich_catalog_groups(visible_groups, detect_series=(kind != 'series'))
+    if kind != 'series':
+        visible_groups = [group for group in visible_groups if not group.get('_series')]
     for group in visible_groups:
         if kind == 'series':
             _add_catalog_card(group, token, kind)
@@ -1102,6 +1169,14 @@ def _search_series_source(site_id, query):
         return srzt_search_series(query)
     if site_id == REFILMEK_SITE_ID:
         return refilmek_search_series(query)
+    if site_id == HDMOZI_SITE_ID:
+        return hdmozi_search_series(query)
+    if site_id == JOBBMINTATV_SITE_ID:
+        return jobbmintatv_search_series(query)
+    if site_id == SOROZAT365_SITE_ID:
+        return sorozat365_search_series(query)
+    if site_id == FILMIHU_SITE_ID:
+        return filmihu_search_series(query)
     return search_site(site_id, query, 'series')
 
 
@@ -1118,6 +1193,14 @@ def _series_source_title_keys(site_id, entry):
         return srzt_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
     if site_id == REFILMEK_SITE_ID:
         return refilmek_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
+    if site_id == HDMOZI_SITE_ID:
+        return hdmozi_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
+    if site_id == JOBBMINTATV_SITE_ID:
+        return jobbmintatv_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
+    if site_id == SOROZAT365_SITE_ID:
+        return sorozat365_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
+    if site_id == FILMIHU_SITE_ID:
+        return filmihu_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
     return get_series_title_keys(site_id, entry.get('url', ''), entry.get('title') or '')
 
 
@@ -1665,6 +1748,186 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
         finish('seasons', cache_to_disc=False)
         return
+    elif site_id == HDMOZI_SITE_ID:
+        progress = mozi_app.BackgroundProgress('FLiX ViSiON · HDMOZI',
+                                                'HDMOZI évadmappáinak előkészítése...')
+        try:
+            progress.update(10, 'HDMOZI sorozat-adatlap és évadlinkek lekérése...')
+            seasons = hdmozi_get_seasons(url)
+            progress.update(94, '%d HDMOZI évadmappa előkészítése...' % len(seasons))
+        except Exception as exc:
+            xbmc.log('[%s] HDMOZI season extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            seasons = []
+        finally:
+            progress.close()
+        if len(seasons) == 1 and seasons[0].get('url'):
+            only = seasons[0]
+            hdmozi_season(only.get('url', ''), only.get('season', ''), title, year, plot, poster)
+            return
+        for season in seasons:
+            season_title = season.get('title') or '%s. évad' % season.get('season', '')
+            item = xbmcgui.ListItem(label=season_title)
+            try:
+                tag = item.getVideoInfoTag()
+                tag.setTitle(season_title)
+                tag.setMediaType('season')
+                if str(season.get('season', '')).isdigit():
+                    tag.setSeason(int(season['season']))
+                tag.setTVShowTitle(title)
+                if plot:
+                    tag.setPlot(plot)
+            except (AttributeError, TypeError):
+                item.setInfo('video', {'title': season_title, 'mediatype': 'season',
+                                       'tvshowtitle': title, 'plot': plot})
+            art = addon_art()
+            if poster:
+                art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+            item.setArt(art)
+            item.setProperty('IsPlayable', 'false')
+            target = plugin_url('hdmozi_season', season_url=season.get('url', ''),
+                                season=season.get('season', ''), title=title, year=year,
+                                plot=plot, poster=poster)
+            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        if not seasons:
+            xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a HDMOZI-adatlapon.',
+                                          xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('seasons', cache_to_disc=False)
+        return
+    elif site_id == JOBBMINTATV_SITE_ID:
+        progress = mozi_app.BackgroundProgress('FLiX ViSiON · JOBBMINTATV',
+                                                'JOBBMINTATV évadmappáinak előkészítése...')
+        try:
+            progress.update(10, 'JOBBMINTATV sorozat-adatlap és évadlinkek lekérése...')
+            seasons = jobbmintatv_get_seasons(url)
+            progress.update(94, '%d JOBBMINTATV évadmappa előkészítése...' % len(seasons))
+        except Exception as exc:
+            xbmc.log('[%s] JOBBMINTATV season extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            seasons = []
+        finally:
+            progress.close()
+        if len(seasons) == 1 and seasons[0].get('url'):
+            only = seasons[0]
+            jobbmintatv_season(only.get('url', ''), only.get('season', ''), title, year, plot, poster)
+            return
+        for season in seasons:
+            season_title = season.get('title') or '%s. évad' % season.get('season', '')
+            item = xbmcgui.ListItem(label=season_title)
+            try:
+                tag = item.getVideoInfoTag()
+                tag.setTitle(season_title)
+                tag.setMediaType('season')
+                if str(season.get('season', '')).isdigit():
+                    tag.setSeason(int(season['season']))
+                tag.setTVShowTitle(title)
+                if plot:
+                    tag.setPlot(plot)
+            except (AttributeError, TypeError):
+                item.setInfo('video', {'title': season_title, 'mediatype': 'season',
+                                       'tvshowtitle': title, 'plot': plot})
+            art = addon_art()
+            if poster:
+                art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+            item.setArt(art)
+            item.setProperty('IsPlayable', 'false')
+            target = plugin_url('jobbmintatv_season', season_url=season.get('url', ''),
+                                season=season.get('season', ''), title=title, year=year,
+                                plot=plot, poster=poster)
+            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        if not seasons:
+            xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a JOBBMINTATV-adatlapon.',
+                                          xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('seasons', cache_to_disc=False)
+        return
+    elif site_id == SOROZAT365_SITE_ID:
+        progress = mozi_app.BackgroundProgress('FLiX ViSiON · SOROZAT365',
+                                                'SOROZAT365 évadmappáinak előkészítése...')
+        try:
+            progress.update(10, 'SOROZAT365 sorozat-adatlap és évadlinkek lekérése...')
+            seasons = sorozat365_get_seasons(url)
+            progress.update(94, '%d SOROZAT365 évadmappa előkészítése...' % len(seasons))
+        except Exception as exc:
+            xbmc.log('[%s] SOROZAT365 season extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            seasons = []
+        finally:
+            progress.close()
+        if len(seasons) == 1 and seasons[0].get('url'):
+            only = seasons[0]
+            sorozat365_season(only.get('url', ''), only.get('season', ''), title, year, plot, poster)
+            return
+        for season in seasons:
+            season_title = season.get('title') or '%s. évad' % season.get('season', '')
+            item = xbmcgui.ListItem(label=season_title)
+            try:
+                tag = item.getVideoInfoTag()
+                tag.setTitle(season_title)
+                tag.setMediaType('season')
+                if str(season.get('season', '')).isdigit():
+                    tag.setSeason(int(season['season']))
+                tag.setTVShowTitle(title)
+                if plot:
+                    tag.setPlot(plot)
+            except (AttributeError, TypeError):
+                item.setInfo('video', {'title': season_title, 'mediatype': 'season',
+                                       'tvshowtitle': title, 'plot': plot})
+            art = addon_art()
+            if poster:
+                art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+            item.setArt(art)
+            item.setProperty('IsPlayable', 'false')
+            target = plugin_url('sorozat365_season', season_url=season.get('url', ''),
+                                season=season.get('season', ''), title=title, year=year,
+                                plot=plot, poster=poster)
+            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        if not seasons:
+            xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a SOROZAT365-adatlapon.',
+                                          xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('seasons', cache_to_disc=False)
+        return
+    elif site_id == FILMIHU_SITE_ID:
+        progress = mozi_app.BackgroundProgress('FLiX ViSiON · FILMI.HU',
+                                                'FILMI.HU évadmappáinak előkészítése...')
+        try:
+            progress.update(10, 'FILMI.HU sorozat-adatlap és évadlinkek lekérése...')
+            seasons = filmihu_get_seasons(url)
+            progress.update(94, '%d FILMI.HU évadmappa előkészítése...' % len(seasons))
+        except Exception as exc:
+            xbmc.log('[%s] FILMI.HU season extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            seasons = []
+        finally:
+            progress.close()
+        if len(seasons) == 1 and seasons[0].get('url'):
+            only = seasons[0]
+            filmihu_season(only.get('url', ''), only.get('season', ''), title, year, plot, poster)
+            return
+        for season in seasons:
+            season_title = season.get('title') or '%s. évad' % season.get('season', '')
+            item = xbmcgui.ListItem(label=season_title)
+            try:
+                tag = item.getVideoInfoTag()
+                tag.setTitle(season_title)
+                tag.setMediaType('season')
+                if str(season.get('season', '')).isdigit():
+                    tag.setSeason(int(season['season']))
+                tag.setTVShowTitle(title)
+                if plot:
+                    tag.setPlot(plot)
+            except (AttributeError, TypeError):
+                item.setInfo('video', {'title': season_title, 'mediatype': 'season',
+                                       'tvshowtitle': title, 'plot': plot})
+            art = addon_art()
+            if poster:
+                art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+            item.setArt(art)
+            item.setProperty('IsPlayable', 'false')
+            target = plugin_url('filmihu_season', season_url=season.get('url', ''),
+                                season=season.get('season', ''), title=title, year=year,
+                                plot=plot, poster=poster)
+            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        if not seasons:
+            xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a FILMI.HU-adatlapon.',
+                                          xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('seasons', cache_to_disc=False)
+        return
     elif site_id == SRZT_SITE_ID:
         progress = mozi_app.BackgroundProgress('FLiX ViSiON · Sorozat.eu',
                                                 'Sorozat.eu évadmappáinak előkészítése...')
@@ -2042,6 +2305,231 @@ def refilmek_episode(episode_url, title='', series='', year='', plot='', poster=
     hosts.render_host_rows(display_title, sources)
     finish('videos', cache_to_disc=False)
 
+def hdmozi_season(season_url, season='', title='', year='', plot='', poster=''):
+    try:
+        episodes = hdmozi_get_episodes(season_url) if hdmozi_is_season_url(season_url) else []
+    except Exception as exc:
+        xbmc.log('[%s] HDMOZI episode extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        episodes = []
+    for episode in episodes:
+        episode_title = episode.get('title') or '%s. évad · %s. rész' % (
+            episode.get('season', season), episode.get('episode', ''))
+        item = xbmcgui.ListItem(label=episode_title)
+        try:
+            tag = item.getVideoInfoTag()
+            tag.setTitle(episode_title)
+            tag.setMediaType('episode')
+            tag.setTVShowTitle(title)
+            if str(episode.get('season', season)).isdigit():
+                tag.setSeason(int(episode.get('season', season)))
+            if str(episode.get('episode', '')).isdigit():
+                tag.setEpisode(int(episode['episode']))
+            if plot:
+                tag.setPlot(plot)
+        except (AttributeError, TypeError):
+            item.setInfo('video', {'title': episode_title, 'mediatype': 'episode',
+                                   'tvshowtitle': title, 'plot': plot})
+        art = addon_art()
+        if poster:
+            art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+        item.setArt(art)
+        item.setProperty('IsPlayable', 'false')
+        target = plugin_url('hdmozi_episode', episode_url=episode.get('url', ''),
+                            title=episode_title, series=title, year=year,
+                            plot=plot, poster=poster)
+        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+    if not episodes:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a HDMOZI-évadban nincs listázható epizód.',
+                                      xbmcgui.NOTIFICATION_INFO, 4000)
+    finish('episodes', cache_to_disc=False)
+
+
+def hdmozi_episode(episode_url, title='', series='', year='', plot='', poster=''):
+    try:
+        sources = hdmozi_get_episode_sources(episode_url)
+    except Exception as exc:
+        xbmc.log('[%s] HDMOZI provider lookup failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        sources = []
+    if not sources:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez az epizódhoz most nem található forrás.',
+                                      xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('videos', succeeded=False, cache_to_disc=False)
+        return
+    display_title = title or series or 'Epizód'
+    hosts.META = {'title': display_title, 'year': year, 'plot': plot or series,
+                  'poster': poster, 'fanart': poster, 'mediatype': 'episode'}
+    hosts.render_host_rows(display_title, sources)
+    finish('videos', cache_to_disc=False)
+
+def jobbmintatv_season(season_url, season='', title='', year='', plot='', poster=''):
+    try:
+        episodes = jobbmintatv_get_episodes(season_url) if jobbmintatv_is_season_url(season_url) else []
+    except Exception as exc:
+        xbmc.log('[%s] JOBBMINTATV episode extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        episodes = []
+    for episode in episodes:
+        episode_title = episode.get('title') or '%s. évad · %s. rész' % (
+            episode.get('season', season), episode.get('episode', ''))
+        item = xbmcgui.ListItem(label=episode_title)
+        try:
+            tag = item.getVideoInfoTag()
+            tag.setTitle(episode_title)
+            tag.setMediaType('episode')
+            tag.setTVShowTitle(title)
+            if str(episode.get('season', season)).isdigit():
+                tag.setSeason(int(episode.get('season', season)))
+            if str(episode.get('episode', '')).isdigit():
+                tag.setEpisode(int(episode['episode']))
+            if plot:
+                tag.setPlot(plot)
+        except (AttributeError, TypeError):
+            item.setInfo('video', {'title': episode_title, 'mediatype': 'episode',
+                                   'tvshowtitle': title, 'plot': plot})
+        art = addon_art()
+        if poster:
+            art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+        item.setArt(art)
+        item.setProperty('IsPlayable', 'false')
+        target = plugin_url('jobbmintatv_episode', episode_url=episode.get('url', ''),
+                            title=episode_title, series=title, year=year,
+                            plot=plot, poster=poster)
+        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+    if not episodes:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a JOBBMINTATV-évadban nincs listázható epizód.',
+                                      xbmcgui.NOTIFICATION_INFO, 4000)
+    finish('episodes', cache_to_disc=False)
+
+
+def jobbmintatv_episode(episode_url, title='', series='', year='', plot='', poster=''):
+    try:
+        sources = jobbmintatv_get_episode_sources(episode_url)
+    except Exception as exc:
+        xbmc.log('[%s] JOBBMINTATV provider lookup failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        sources = []
+    if not sources:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez az epizódhoz most nem található forrás.',
+                                      xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('videos', succeeded=False, cache_to_disc=False)
+        return
+    display_title = title or series or 'Epizód'
+    hosts.META = {'title': display_title, 'year': year, 'plot': plot or series,
+                  'poster': poster, 'fanart': poster, 'mediatype': 'episode'}
+    hosts.render_host_rows(display_title, sources)
+    finish('videos', cache_to_disc=False)
+
+def sorozat365_season(season_url, season='', title='', year='', plot='', poster=''):
+    try:
+        episodes = sorozat365_get_episodes(season_url) if sorozat365_is_season_url(season_url) else []
+    except Exception as exc:
+        xbmc.log('[%s] SOROZAT365 episode extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        episodes = []
+    for episode in episodes:
+        episode_title = episode.get('title') or '%s. évad · %s. rész' % (
+            episode.get('season', season), episode.get('episode', ''))
+        item = xbmcgui.ListItem(label=episode_title)
+        try:
+            tag = item.getVideoInfoTag()
+            tag.setTitle(episode_title)
+            tag.setMediaType('episode')
+            tag.setTVShowTitle(title)
+            if str(episode.get('season', season)).isdigit():
+                tag.setSeason(int(episode.get('season', season)))
+            if str(episode.get('episode', '')).isdigit():
+                tag.setEpisode(int(episode['episode']))
+            if plot:
+                tag.setPlot(plot)
+        except (AttributeError, TypeError):
+            item.setInfo('video', {'title': episode_title, 'mediatype': 'episode',
+                                   'tvshowtitle': title, 'plot': plot})
+        art = addon_art()
+        if poster:
+            art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+        item.setArt(art)
+        item.setProperty('IsPlayable', 'false')
+        target = plugin_url('sorozat365_episode', episode_url=episode.get('url', ''),
+                            title=episode_title, series=title, year=year,
+                            plot=plot, poster=poster)
+        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+    if not episodes:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a SOROZAT365-évadban nincs listázható epizód.',
+                                      xbmcgui.NOTIFICATION_INFO, 4000)
+    finish('episodes', cache_to_disc=False)
+
+
+def sorozat365_episode(episode_url, title='', series='', year='', plot='', poster=''):
+    try:
+        sources = sorozat365_get_episode_sources(episode_url)
+    except Exception as exc:
+        xbmc.log('[%s] SOROZAT365 provider lookup failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        sources = []
+    if not sources:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez az epizódhoz most nem található forrás.',
+                                      xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('videos', succeeded=False, cache_to_disc=False)
+        return
+    display_title = title or series or 'Epizód'
+    hosts.META = {'title': display_title, 'year': year, 'plot': plot or series,
+                  'poster': poster, 'fanart': poster, 'mediatype': 'episode'}
+    hosts.render_host_rows(display_title, sources)
+    finish('videos', cache_to_disc=False)
+
+
+def filmihu_season(season_url, season='', title='', year='', plot='', poster=''):
+    try:
+        episodes = filmihu_get_episodes(season_url) if filmihu_is_season_url(season_url) else []
+    except Exception as exc:
+        xbmc.log('[%s] FILMI.HU episode extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        episodes = []
+    for episode in episodes:
+        episode_title = episode.get('title') or '%s. évad · %s. rész' % (
+            episode.get('season', season), episode.get('episode', ''))
+        item = xbmcgui.ListItem(label=episode_title)
+        try:
+            tag = item.getVideoInfoTag()
+            tag.setTitle(episode_title)
+            tag.setMediaType('episode')
+            tag.setTVShowTitle(title)
+            if str(episode.get('season', season)).isdigit():
+                tag.setSeason(int(episode.get('season', season)))
+            if str(episode.get('episode', '')).isdigit():
+                tag.setEpisode(int(episode['episode']))
+            if plot:
+                tag.setPlot(plot)
+        except (AttributeError, TypeError):
+            item.setInfo('video', {'title': episode_title, 'mediatype': 'episode',
+                                   'tvshowtitle': title, 'plot': plot})
+        art = addon_art()
+        if poster:
+            art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+        item.setArt(art)
+        item.setProperty('IsPlayable', 'false')
+        target = plugin_url('filmihu_episode', episode_url=episode.get('url', ''),
+                            title=episode_title, series=title, year=year,
+                            plot=plot, poster=poster)
+        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+    if not episodes:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a FILMI.HU-évadban nincs listázható epizód.',
+                                      xbmcgui.NOTIFICATION_INFO, 4000)
+    finish('episodes', cache_to_disc=False)
+
+
+def filmihu_episode(episode_url, title='', series='', year='', plot='', poster=''):
+    try:
+        sources = filmihu_get_episode_sources(episode_url)
+    except Exception as exc:
+        xbmc.log('[%s] FILMI.HU provider lookup failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        sources = []
+    if not sources:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez az epizódhoz most nem található forrás.',
+                                      xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('videos', succeeded=False, cache_to_disc=False)
+        return
+    display_title = title or series or 'Epizód'
+    hosts.META = {'title': display_title, 'year': year, 'plot': plot or series,
+                  'poster': poster, 'fanart': poster, 'mediatype': 'episode'}
+    hosts.render_host_rows(display_title, sources)
+    finish('videos', cache_to_disc=False)
+
 
 def srzt_season(season_url, season='', title='', year='', plot='', poster=''):
     try:
@@ -2171,13 +2659,38 @@ def series_episode(site_id, episode_url, title='', series='', year='', plot='', 
     token = hosts.save_source_queue(display_title, [source], video_info=video_info, art=art)
     hosts.play_sources(token, 0)
 
+def episode_hostsearch(series, season, episode, title=''):
+    """Egy részhez keres feltöltést az OK.RU / INDAVIDEO / VK VIDEO hostokon, a feltöltő S01E02-féle jelölése alapján."""
+    from resources.lib.adapters import episodes as _episodes
+    hosts.EPISODE_SEARCH = None
+    try:
+        rows = _episodes.search_episode(series, int(season), int(episode))
+    except Exception as exc:  # noqa: BLE001
+        xbmc.log('[%s] Részkeresés nem sikerült: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        rows = []
+    label = title or '%s - %s. évad %s. rész' % (series, season, episode)
+    hosts.META = {'title': label, 'year': '', 'plot': series, 'poster': '', 'fanart': '', 'mediatype': 'episode'}
+    hosts.render_host_rows(label, rows)
+    finish('videos', cache_to_disc=False)
+
+
 def dispatch():
     raw_query = sys.argv[2][1:] if len(sys.argv) > 2 and sys.argv[2] else ''
     params = dict(parse_qsl(raw_query, keep_blank_values=True))
     action = params.get('action', '')
     app = params.get('app', '')
 
-    if action == 'films_menu':
+    if action.endswith('_episode') and params.get('series'):
+        from resources.lib.adapters import episodes as _episodes
+        _season, _episode = _episodes.parse_numbers(params.get('title', ''))
+        if _season and _episode:
+            hosts.EPISODE_SEARCH = {'series': params['series'], 'season': _season, 'episode': _episode,
+                                    'title': params.get('title', '')}
+
+    if action == 'episode_hostsearch':
+        episode_hostsearch(params.get('series', ''), params.get('season', ''), params.get('episode', ''),
+                           params.get('title', ''))
+    elif action == 'films_menu':
         show_films_menu()
     elif action == 'fresh_films_menu':
         show_fresh_films_menu()
@@ -2230,6 +2743,38 @@ def dispatch():
                         params.get('plot', ''), params.get('poster', ''))
     elif action == 'refilmek_episode':
         refilmek_episode(params.get('episode_url', ''), params.get('title', ''),
+                         params.get('series', ''), params.get('year', ''),
+                         params.get('plot', ''), params.get('poster', ''))
+    elif action == 'hdmozi_season':
+        hdmozi_season(params.get('season_url', ''), params.get('season', ''),
+                        params.get('title', ''), params.get('year', ''),
+                        params.get('plot', ''), params.get('poster', ''))
+    elif action == 'hdmozi_episode':
+        hdmozi_episode(params.get('episode_url', ''), params.get('title', ''),
+                         params.get('series', ''), params.get('year', ''),
+                         params.get('plot', ''), params.get('poster', ''))
+    elif action == 'jobbmintatv_season':
+        jobbmintatv_season(params.get('season_url', ''), params.get('season', ''),
+                        params.get('title', ''), params.get('year', ''),
+                        params.get('plot', ''), params.get('poster', ''))
+    elif action == 'jobbmintatv_episode':
+        jobbmintatv_episode(params.get('episode_url', ''), params.get('title', ''),
+                         params.get('series', ''), params.get('year', ''),
+                         params.get('plot', ''), params.get('poster', ''))
+    elif action == 'sorozat365_season':
+        sorozat365_season(params.get('season_url', ''), params.get('season', ''),
+                        params.get('title', ''), params.get('year', ''),
+                        params.get('plot', ''), params.get('poster', ''))
+    elif action == 'sorozat365_episode':
+        sorozat365_episode(params.get('episode_url', ''), params.get('title', ''),
+                         params.get('series', ''), params.get('year', ''),
+                         params.get('plot', ''), params.get('poster', ''))
+    elif action == 'filmihu_season':
+        filmihu_season(params.get('season_url', ''), params.get('season', ''),
+                        params.get('title', ''), params.get('year', ''),
+                        params.get('plot', ''), params.get('poster', ''))
+    elif action == 'filmihu_episode':
+        filmihu_episode(params.get('episode_url', ''), params.get('title', ''),
                          params.get('series', ''), params.get('year', ''),
                          params.get('plot', ''), params.get('poster', ''))
     elif action == 'srzt_season':

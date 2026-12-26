@@ -166,3 +166,19 @@ msgstr "Gyorsítótár legnagyobb mérete (MB)"
 msgctxt "#30141"
 msgid "Visual full-screen host search window"
 msgstr "Látványos, teljes képernyős hostkereső ablak"
+
+msgctxt "#30150"
+msgid "HLS playback through inputstream.adaptive"
+msgstr "HLS lejátszás az inputstream.adaptive-on át"
+
+msgctxt "#30151"
+msgid "Off (ffmpeg player)"
+msgstr "Ki (ffmpeg lejátszó)"
+
+msgctxt "#30152"
+msgid "Vidara-type HLS only"
+msgstr "Csak a Vidara-féle HLS"
+
+msgctxt "#30153"
+msgid "Every HLS source"
+msgstr "Minden HLS forrás"

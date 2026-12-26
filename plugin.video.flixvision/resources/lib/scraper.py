@@ -717,6 +717,13 @@ class Scraper(object):
         if url not in seen:
             yield url
 
+    def search_people(self, query):
+        """Csak a keresőoldal „Hírességek” blokkja (akkor is, ha a névre nincs filmtalálat)."""
+        url = BASE + 'search/&search=' + quote_plus(query)
+        people = self.parse_search_people(self.get_soup(url), url)
+        self.person_cache_add(people)
+        return people
+
     def search(self, query):
         """First candidate URL that really yields films (sidebar films do not count)."""
         last = None
@@ -1049,7 +1056,10 @@ class Scraper(object):
                     except (TypeError, ValueError):
                         pass
         og_image = self._meta(soup, 'og:image')
-        if og_image:
+        own = self._own_poster(soup, url)
+        if own:
+            images.insert(0, own)       # a film saját plakátja előbb, mint az általános og:image
+        if og_image and '/img/images/' not in og_image:     # néhány filmnél az og:image csak a Mafab általános képe
             images.append(urljoin(url, og_image))
         for cand in images:
             if cand not in (meta['poster'], meta['fanart']):
@@ -1107,6 +1117,13 @@ class Scraper(object):
         for h in soup.find_all(['h2', 'h3']):
             if h.get_text(' ', strip=True).lower().startswith('sorozat áttekintés'):
                 return True
+        # egy sorozat évadlapja („A mi kis falunk - 10. évad (2026)”) is sorozat, akkor is, ha a kártya címe nem mondja
+        headings = [soup.title.get_text(' ', strip=True)] if soup.title else []
+        headings += [h.get_text(' ', strip=True) for h in soup.find_all('h1')]
+        if any(re.search(r'[-–]\s*\d+\.\s*évad\b|\b\d+\.\s*évad\s*\(', text, re.I) for text in headings):
+            return True
+        if soup.find(string=re.compile(r'Legjobbra értékelt epizódok|Az évad a MAFAB\.hu közösségétől', re.I)):
+            return True
         return None
 
     @staticmethod
@@ -1240,6 +1257,20 @@ class Scraper(object):
         return None
 
     @staticmethod
+    def _own_poster(soup, url):
+        """A film saját plakátja az adatlapról: /static/(thumb/wNNN/)profiles/.../<filmazonosító>_NN.jpg, eredeti méretben."""
+        found = ITEM_RE.search(urlparse(url).path)
+        if not found:
+            return ''
+        pattern = re.compile(r'/profiles/[^"\s]*/%s_\d+\.(?:jpe?g|png|webp)$' % re.escape(found.group(1)), re.I)
+        for img in soup.find_all('img'):
+            for attr in ('src', 'data-src'):
+                src = str(img.get(attr) or '')
+                if src and pattern.search(urlparse(src).path):
+                    return urljoin(url, re.sub(r'/static/thumb/w\d+/', '/static/', src))
+        return ''
+
+    @staticmethod
     def _meta_has_useful_data(meta):
         if not isinstance(meta, dict):
             return False
@@ -1254,7 +1285,7 @@ class Scraper(object):
 
     def get_meta(self, url):
         """Parsed metadata with a long-lived JSON cache; {} on failure."""
-        key = 'meta8:' + hashlib.md5(url.encode('utf-8')).hexdigest()
+        key = 'meta10:' + hashlib.md5(url.encode('utf-8')).hexdigest()
         if self.db is not None:
             cached = self.db.get_json(key, 7 * 86400)
             if isinstance(cached, dict):
@@ -1294,19 +1325,21 @@ class Scraper(object):
             if href in seen:
                 continue
             seen.add(href)
-            h4 = card.find('h4')
-            name = ' '.join(((h4.get_text(' ', strip=True) if h4 else '') or link.get('title') or '').split())
+            heading = card.find('h4') or card.find('h2')     # a keresőoldal „Hírességek” blokkja h2-t használ
+            img = card.find('img')
+            name = ' '.join(((heading.get_text(' ', strip=True) if heading else '') or link.get('title')
+                             or (img.get('alt') if img is not None else '') or '').split())
             if not name:
                 continue
-            img = card.find('img')
             thumb = ''
             if img is not None:
-                src = img.get('data-src') or img.get('data-original') or ''
+                src = img.get('data-src') or img.get('data-original') or img.get('src') or ''
                 thumb = urljoin(base_url, src) if src else ''
             year_el = card.select_one('p .year') or card.select_one('.year')
-            info = ' '.join(year_el.get_text(' ', strip=True).split()) if year_el else ''
+            smalls = [' '.join(sm.get_text(' ', strip=True).split()) for sm in card.find_all('small')]
+            info = ' '.join(year_el.get_text(' ', strip=True).split()) if year_el else ' '.join(x for x in smalls if x)
             birth = BIRTH_RE.search(info)
-            place = info.split('/', 1)[1].strip() if '/' in info else ''
+            place = info.split('/', 1)[1].strip() if '/' in info else (smalls[1] if len(smalls) > 1 else '')
             desc = card.select_one('p.desc')
             bio = ''
             if desc is not None:
