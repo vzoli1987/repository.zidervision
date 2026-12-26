@@ -33,45 +33,37 @@ class FilminvazioCcAdapter(Adapter):
     adapter_id = 'filminvazio_cc'
     name = 'FILMINVÁZIÓ.CC'
 
-    def _search_config(self):
-        body, _ = get(BASE, timeout=SEARCH_TIMEOUT)
-        config = re.search(r'\bvar\s+dtGonza\s*=\s*\{(.*?)\};', body, re.I | re.S)
-        if not config:
-            raise SourceUnavailable('DooPlay search configuration missing')
-        text = config.group(1)
-        api = re.search(r'["\']api["\']\s*:\s*["\']([^"\']+)', text)
-        nonce = re.search(r'["\']nonce["\']\s*:\s*["\']([^"\']+)', text)
-        if not api or not nonce:
-            raise SourceUnavailable('DooPlay API or nonce missing')
-        api_url = urljoin(BASE, api.group(1))
-        if urlparse(api_url).netloc.lower() != urlparse(BASE).netloc.lower():
-            raise SourceUnavailable('Search API points outside the configured source domain')
-        return api_url, nonce.group(1)
+    @staticmethod
+    def _page_props(body):
+        """The site (rebuilt in Dec 2026 on Inertia) embeds the page data as <script data-page="app" type="application/json">."""
+        match = re.search(r'<script[^>]*data-page=["\']app["\'][^>]*>\s*(\{.*?\})\s*</script>', body or '', re.S)
+        if not match:
+            raise SourceUnavailable('FILMINVÁZIÓ.CC: az oldal szerkezete megváltozott (nincs oldaladat)')
+        try:
+            return (json.loads(match.group(1)).get('props') or {})
+        except ValueError:
+            raise SourceUnavailable('FILMINVÁZIÓ.CC: az oldaladat nem olvasható')
 
     def search(self, query):
-        api, nonce = self._search_config()
-        data, _ = get_json(
-            api + '?' + urlencode({'keyword': query, 'nonce': nonce}),
-            headers={'Referer': BASE}, timeout=SEARCH_TIMEOUT
-        )
-        if isinstance(data, dict) and data.get('error'):
-            return []
-        entries = list(data.values()) if isinstance(data, dict) else data
+        body, _ = get(BASE + 'kereses?' + urlencode({'q': query}), headers={'Referer': BASE}, timeout=SEARCH_TIMEOUT)
+        props = self._page_props(body)
+        entries = props.get('movies')
         if not isinstance(entries, list):
             return []
         results = []
         for entry in entries:
-            if not isinstance(entry, dict) or not entry.get('title') or not entry.get('url'):
+            if not isinstance(entry, dict) or not entry.get('title') or not entry.get('slug'):
                 continue
-            url = urljoin(BASE, str(entry['url']))
-            if urlparse(url).netloc.lower() != urlparse(BASE).netloc.lower():
+            slug = str(entry['slug'])
+            if not re.match(r'^[a-z0-9][a-z0-9-]*$', slug):
                 continue
-            extra = entry.get('extra') if isinstance(entry.get('extra'), dict) else {}
-            poster = urljoin(BASE, str(entry.get('img') or '')) if entry.get('img') else ''
+            poster = str(entry.get('poster_url') or '')
+            if poster.startswith('/'):
+                poster = 'https://image.tmdb.org/t/p/w342' + poster
             results.append({
-                'title': text_only(str(entry['title'])), 'year': str(extra.get('date') or ''),
-                'url': url, 'poster': poster, 'plot': '', 'adapter_id': self.adapter_id,
-                'adapter_name': self.name
+                'title': text_only(str(entry['title'])), 'year': str(entry.get('release_year') or ''),
+                'url': urljoin(BASE, 'film/%s' % slug), 'poster': poster, 'plot': '',
+                'adapter_id': self.adapter_id, 'adapter_name': self.name
             })
         return results
 
@@ -174,66 +166,48 @@ class FilminvazioCcAdapter(Adapter):
         return rows
 
     def resolve_source_url(self, source):
-        """Fetch the selected public DooPlay embed URL for parent-side resolution."""
+        """Only the moziverzum.club submitted-link rows need a late lookup (the player rows carry their embed URL)."""
         redirect = str(source.get('submitted_redirect') or '').strip()
-        if redirect:
-            if not self._is_submitted_redirect(redirect):
-                raise SourceUnavailable('Submitted link is outside the configured public redirect path')
-            _, final_url = get(redirect, headers={'Referer': SUBMITTED_BASE}, timeout=10)
-            parsed_final = urlparse(final_url)
-            if parsed_final.scheme not in ('http', 'https') or not parsed_final.netloc:
-                return ''
-            return final_url
+        if not redirect:
+            return str(source.get('source_url') or '')
+        if not self._is_submitted_redirect(redirect):
+            raise SourceUnavailable('Submitted link is outside the configured public redirect path')
+        _, final_url = get(redirect, headers={'Referer': SUBMITTED_BASE}, timeout=10)
+        parsed_final = urlparse(final_url)
+        if parsed_final.scheme not in ('http', 'https') or not parsed_final.netloc:
+            return ''
+        return final_url
 
-        post = str(source.get('player_post') or '')
-        nume = str(source.get('player_nume') or '')
-        page = str(source.get('player_page') or '')
-        if not post.isdigit() or not nume.isdigit() or not page:
-            return ''
-        api_url = urljoin(BASE, 'wp-admin/admin-ajax.php')
-        if urlparse(api_url).netloc.lower() != urlparse(BASE).netloc.lower():
-            raise SourceUnavailable('Player API points outside the configured source domain')
-        data, _ = post_json(
-            api_url,
-            {'action': 'doo_player_ajax', 'post': post, 'nume': nume, 'type': 'movie'},
-            headers={'Referer': page, 'Origin': BASE.rstrip('/')},
-            timeout=10
-        )
-        embed = data.get('embed_url', '') if isinstance(data, dict) else ''
-        if not isinstance(embed, str) or not embed.strip():
-            return ''
-        embed_url = urljoin(page, embed.strip())
-        parsed = urlparse(embed_url)
-        if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-            return ''
-        return embed_url
+    @staticmethod
+    def _language(code):
+        return {'hu': 'Magyar', 'en': 'Eredeti nyelv', 'hu-sub': 'Felirat'}.get(str(code or '').lower(), '')
 
     def sources(self, movie):
         body, _ = get(movie['url'], timeout=SEARCH_TIMEOUT)
-        post = re.search(r'\bdata-post=["\'](\d+)', body, re.I)
+        props = self._page_props(body)
         slug = urlparse(movie['url']).path.rstrip('/').split('/')[-1]
-        title_match = re.search(r'<h1[^>]*>(.*?)</h1>', body, re.I | re.S)
-        title = text_only(title_match.group(1)) if title_match else movie.get('title', '')
-        rows = []
-        seen = set()
-        for match in re.finditer(r'<li\b[^>]*data-nume=["\'](\d+)[^>]*>(.*?)</li>', body, re.I | re.S):
-            nume, block = match.group(1), match.group(2)
-            host_match = re.search(r'class=["\'][^"\']*server[^"\']*["\'][^>]*>(.*?)</span>', block, re.I | re.S)
-            host = text_only(host_match.group(1)) if host_match else 'ismeretlen host'
-            quality_match = re.search(r'class=["\'][^"\']*quality[^"\']*["\'][^>]*>(.*?)</', block, re.I | re.S)
-            quality = text_only(quality_match.group(1)) if quality_match else ''
-            if (not post or nume in seen):
+        title = text_only(str((props.get('movie') or {}).get('title') or movie.get('title', '')))
+        rows, seen = [], set()
+        for item in props.get('sources') or []:
+            if not isinstance(item, dict) or item.get('is_active') is False:
                 continue
-            seen.add(nume)
-            play = PLUGIN + '?' + urlencode({
-                'action': 'play', 'post': post.group(1), 'nume': nume,
-                'page': movie['url'], 'title': title
-            })
+            if item.get('moderation_status') not in (None, 'approved'):
+                continue
+            url = str(item.get('url') or '').strip()
+            if url.startswith('//'):
+                url = 'https:' + url
+            parsed = urlparse(url)
+            if parsed.scheme not in ('http', 'https') or not parsed.netloc or url in seen:
+                continue
+            host = canonical_hostname(url)
+            if host in ('youtube.com', 'youtu.be', 'm.youtube.com'):
+                continue                      # trailers, not the film
+            seen.add(url)
             rows.append({
-                'host': host, 'quality': quality, 'language': '', 'play_url': play,
-                'adapter_name': self.name, 'adapter_id': self.adapter_id,
-                'player_post': post.group(1), 'player_nume': nume,
-                'player_page': movie['url'], 'parent_resolve_only': True
+                'host': host, 'quality': str(item.get('quality') or ''),
+                'language': self._language(item.get('language')),
+                'source_url': url, 'play_url': PLUGIN + '?' + urlencode({'action': 'play', 'url': url, 'title': title}),
+                'adapter_name': self.name, 'adapter_id': self.adapter_id
             })
         rows.extend(self._submitted(slug, title))
         return rows

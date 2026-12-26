@@ -5,7 +5,7 @@ from __future__ import absolute_import
 import json
 import re
 from html import unescape
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -56,12 +56,29 @@ class MoziPontAdapter(Adapter):
         iframe = re.search(r'<iframe\b([^>]*)>', body, re.I | re.S)
         if not iframe:
             return []
+        attrs = iframe.group(1)
         embed = ''
-        for name in ('src', 'data-t', 'data-src'):          # the page keeps the public player URL here
-            found = re.search(r'\b' + name + r'\s*=\s*["\']([^"\']+)["\']', iframe.group(1), re.I)
-            if found and unescape(found.group(1)).strip():
-                embed = urljoin(BASE + '/', unescape(found.group(1)).strip())
-                break
+        token = ''
+        found = re.search(r'\bdata-t\s*=\s*["\']([\w.-]+)["\']', attrs, re.I)
+        if found:
+            token = found.group(1)
+        else:                                              # the page's own player URL carries the token as ?t=
+            found = re.search(r'\bsrc\s*=\s*["\']([^"\']+)["\']', attrs, re.I)
+            if found:
+                token = (parse_qs(urlparse(unescape(found.group(1))).query).get('t') or [''])[0]
+        if token and re.match(r'^[\w.-]+$', token):
+            try:                                           # same public endpoint the site's own player calls
+                data, _final = get_json('%s/api/src?%s' % (BASE, urlencode({'t': token})), headers={'Referer': url})
+                embed = str((data or {}).get('u') or '').strip() if isinstance(data, dict) else ''
+            except Exception:  # noqa: BLE001 - fall back to the raw attributes below
+                embed = ''
+        if not embed.startswith('https://'):
+            embed = ''
+            for name in ('data-src', 'src'):
+                found = re.search(r'\b' + name + r'\s*=\s*["\']([^"\']+)["\']', attrs, re.I)
+                if found and unescape(found.group(1)).strip():
+                    embed = urljoin(BASE + '/', unescape(found.group(1)).strip())
+                    break
         if not embed.startswith(('http://', 'https://')):
             return []
         host = (urlparse(embed).hostname or '').lower()

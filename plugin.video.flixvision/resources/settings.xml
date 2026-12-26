@@ -39,6 +39,11 @@
             <popup>false</popup>
           </control>
         </setting>
+        <setting id="visual_search" type="boolean" label="30141">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="only_resolvable" type="boolean" label="30105">
           <level>0</level>
           <default>true</default>

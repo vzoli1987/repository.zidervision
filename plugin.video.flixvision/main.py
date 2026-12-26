@@ -21,6 +21,7 @@ from resources import mafab_app
 from resources.lib.aggregator import group_movies, load_group, load_groups, save_groups
 from resources.lib import hosts
 from resources.lib import mozi_genres
+from resources.lib.icons import icon_art, icon_name
 from resources.lib.adapters import sorozat_cc
 from resources.lib.adapters.dmdamedia import (
     ADAPTER_ID as DMDAMEDIA_ADAPTER_ID, BASE_URL as DMDAMEDIA_BASE_URL,
@@ -41,6 +42,13 @@ from resources.lib.adapters.srzt import (
     get_episode_sources as srzt_get_episode_sources, get_episodes as srzt_get_episodes,
     get_seasons as srzt_get_seasons, get_series_title_keys as srzt_get_series_title_keys,
     is_season_url as srzt_is_season_url, search_series as srzt_search_series,
+)
+from resources.lib.adapters.refilmek import (
+    SERIES_ADAPTER_ID as REFILMEK_ADAPTER_ID, BASE_URL as REFILMEK_BASE_URL,
+    SITE_ID as REFILMEK_SITE_ID, SITE_NAME as REFILMEK_SITE_NAME,
+    get_episode_sources as refilmek_get_episode_sources, get_episodes as refilmek_get_episodes,
+    get_seasons as refilmek_get_seasons, get_series_title_keys as refilmek_get_series_title_keys,
+    is_season_url as refilmek_is_season_url, search_series as refilmek_search_series,
 )
 from resources.lib.adapters.mozipont import (
     SERIES_ADAPTER_ID as MOZIPONT_ADAPTER_ID, BASE_URL as MOZIPONT_BASE_URL,
@@ -88,6 +96,12 @@ SERIES_SOURCE_CONFIGS[MOZIPONT_SITE_ID] = {
     'adapter_id': MOZIPONT_ADAPTER_ID,
     'catalog_id': 'catalog-mozipont',
 }
+REFILMEK_CONFIG = {
+    'name': REFILMEK_SITE_NAME,
+    'base': REFILMEK_BASE_URL,
+    'adapter_id': REFILMEK_ADAPTER_ID,
+    'catalog_id': 'catalog-refilmek',
+}
 SERIES_SOURCE_CONFIGS[SRZT_SITE_ID] = {
     'name': SRZT_SITE_NAME,
     'base': SRZT_BASE_URL,
@@ -100,6 +114,8 @@ SERIES_SITE_ID_BY_ADAPTER[DMDAMEDIA_ADAPTER_ID] = DMDAMEDIA_SITE_ID
 SERIES_SITE_ID_BY_ADAPTER[FILMEZEK_ADAPTER_ID] = FILMEZEK_SITE_ID
 SERIES_SITE_ID_BY_ADAPTER[MOZIPONT_ADAPTER_ID] = MOZIPONT_SITE_ID
 SERIES_SITE_ID_BY_ADAPTER[SRZT_ADAPTER_ID] = SRZT_SITE_ID
+# REFILMEK is not enabled (Cloudflare challenge for non-browser clients): to enable, add
+# SERIES_SOURCE_CONFIGS[REFILMEK_SITE_ID] = REFILMEK_CONFIG and SERIES_SITE_ID_BY_ADAPTER[REFILMEK_ADAPTER_ID] = REFILMEK_SITE_ID
 
 
 def plugin_url(action, app='', **params):
@@ -117,7 +133,7 @@ def addon_art():
     return {'icon': icon, 'thumb': fanart, 'poster': icon, 'fanart': fanart}
 
 
-def add_root_folder(label, action, app='', plot='', **params):
+def add_root_folder(label, action, app='', plot='', icon='', **params):
     item = xbmcgui.ListItem(label=label)
     try:
         tag = item.getVideoInfoTag()
@@ -126,7 +142,9 @@ def add_root_folder(label, action, app='', plot='', **params):
             tag.setPlot(plot)
     except (AttributeError, TypeError):
         item.setInfo('video', {'title': label, 'plot': plot})
-    item.setArt(addon_art())
+    art = addon_art()
+    art.update(icon_art(icon or icon_name(action, **params), art.get('fanart', '')))
+    item.setArt(art)
     item.setProperty('IsPlayable', 'false')
     xbmcplugin.addDirectoryItem(HANDLE, plugin_url(action, app=app, **params), item, True)
 
@@ -153,7 +171,7 @@ def show_root():
 
 
 def show_films_menu():
-    add_root_folder('[COLOR FF72D5C9][B]Friss és népszerű filmek[/B][/COLOR]', 'catalog_feed', feed='fresh')
+    add_root_folder('[COLOR FF72D5C9][B]Friss és népszerű filmek[/B][/COLOR]', 'catalog_feed', feed='fresh', part='mozi')
     add_root_folder('[COLOR FFD9B15F][B]Mozis premierek[/B][/COLOR]', 'catalog_feed', feed='cinema')
     add_root_folder('[COLOR FF77D8E8][B]Streaming[/B][/COLOR]', 'streaming_menu')
     add_root_folder('Műfajok', 'genres_menu')
@@ -163,9 +181,14 @@ def show_films_menu():
     finish('files')
 
 
+FRESH_PARTS = (
+    ('mozi', 'Friss és népszerű filmek', ('Mozipremierek.hu',), 'A Mozipremierek.hu főoldalán szereplő friss és hamarosan érkező filmek.'),
+)
+
+
 def show_fresh_films_menu():
-    add_root_folder('Friss filmek',
-                    'catalog_feed', feed='fresh')
+    for part, label, _sources, plot in FRESH_PARTS:
+        add_root_folder(label, 'catalog_feed', plot=plot, feed='fresh', part=part)
     finish('files')
 
 
@@ -624,10 +647,21 @@ def _fetch_mafab_feed(bucket):
                 break
             for entry in items or []:
                 record = _mafab_record(entry)
-                if record and not record.get('is_series'):
+                if record and not record.get('is_series') and (bucket != 'new' or _fresh_mafab_worthy(record)):
                     records.append(record)
             current = next_url
     return records, errors
+
+
+def _fresh_mafab_worthy(record):
+    """A Mafab „Új filmadatlapok” minden újonnan felvett adatlapot mutat (tévéműsorok, előadások, régi címek, plakát nélkül).
+    A friss listába csak az idei, tavalyi vagy jövő évi évszámmal rendelkező film kerül (a plakát a listán még nem ismert)."""
+    try:
+        year = int(str(record.get('year') or '')[:4])
+    except ValueError:
+        return False
+    this_year = datetime.date.today().year
+    return this_year - 1 <= year <= this_year + 1
 
 
 def _fetch_mozi_feed(path):
@@ -701,15 +735,14 @@ def _interleave_records(first, second):
     return mixed
 
 
-def fetch_catalog_feed(feed, year=None, on_source_done=None):
+def fetch_catalog_feed(feed, year=None, on_source_done=None, only=None):
     spec = catalog_feed_spec(feed, year)
     jobs = {
         'Mafab.hu': lambda: _fetch_mafab_feed(spec['mafab_bucket']),
         'Mozipremierek.hu': lambda: _fetch_mozi_feed(spec['mozi_path']),
     }
-    if feed == 'fresh':
-        jobs['Filmek-Sorozatok.hu'] = lambda: _fetch_site_feed('fs', 'movies')
-        jobs['CineNuovo.hu'] = lambda: _fetch_site_feed('cn', 'movies')
+    if only:
+        jobs = {name: fetch for name, fetch in jobs.items() if name in only}
     results = {}
     errors = []
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
@@ -757,8 +790,7 @@ def search_catalog_records(query, kind='film', on_source_done=None):
     jobs = {'Mafab.hu': lambda: _search_mafab(query, kind)}
     if kind != 'series':
         jobs['Mozipremierek.hu'] = lambda: _search_mozi(query)
-        jobs['Filmek-Sorozatok.hu'] = lambda: _search_site('fs', query, 'movies')
-        jobs['CineNuovo.hu'] = lambda: _search_site('cn', query, 'movies')
+        # Filmek-Sorozatok.hu és CineNuovo.hu adapterként működik (forráskeresés), a katalógus Mafab-alapú
     results = {}
     errors = []
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
@@ -882,16 +914,28 @@ def catalog_page(token, page, kind='film'):
     finish('tvshows' if kind == 'series' else 'movies', cache_to_disc=False)
 
 
-def catalog_feed(feed):
+def catalog_feed(feed, part=''):
     try:
         spec = catalog_feed_spec(feed)
     except ValueError:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ismeretlen közös kategória.', xbmcgui.NOTIFICATION_WARNING, 4000)
         finish('files', succeeded=False)
         return
-    progress = mozi_app.BackgroundProgress('FLiX ViSiON · ' + spec['label'], 'A filmforrások előkészítése...')
+    only, label = None, spec['label']
+    for key, part_label, part_sources, _plot in FRESH_PARTS:
+        if feed == 'fresh' and part == key:
+            only, label = part_sources, part_label
+    # Visszalépéskor Kodi újrafuttatja a listát: tíz percig a legutóbbi eredményt adjuk vissza (nem 14-30 mp)
+    db = mozi_app._cache_db()
+    cache_key = 'catalogfeed:%s:%s:%s' % (feed, part, datetime.date.today().isoformat())
+    cached = db.get_json(cache_key, 600) if db is not None else None
+    if isinstance(cached, list) and cached:
+        xbmc.log('[%s] catalog feed %s/%s from cache (%d groups)' % (ADDON_ID, feed, part, len(cached)), xbmc.LOGINFO)
+        _show_catalog_results(cached, [], 'Ebben a kategóriában most nincs megjeleníthető film.')
+        return
+    progress = mozi_app.BackgroundProgress('FLiX ViSiON · ' + label, 'A filmforrások előkészítése...')
     completed = [0]
-    expected_sources = 4 if feed == 'fresh' else 2
+    expected_sources = len(only) if only else 2
     groups, errors = [], []
     try:
         def report(name, count, source_errors):
@@ -900,13 +944,18 @@ def catalog_feed(feed):
             percent = min(92, 18 + int(74 * completed[0] / expected_sources))
             progress.update(percent, '%s beolvasva: %s' % (name, status_text))
         progress.update(10, 'Friss és kategóriába illő forráslisták keresése...')
-        groups, errors = fetch_catalog_feed(feed, on_source_done=report)
+        groups, errors = fetch_catalog_feed(feed, on_source_done=report, only=only)
         progress.update(95, 'Duplikátumok összevonása, forráscímkék előkészítése...')
     except Exception as exc:
         errors = ['Közös katalógus: %s' % exc]
         xbmc.log('[%s] catalog feed failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
     finally:
         progress.close()
+    if groups and not errors and db is not None:
+        try:
+            db.set_json(cache_key, groups)
+        except (TypeError, ValueError):
+            pass
     _show_catalog_results(groups, errors, 'Ebben a kategóriában most nincs megjeleníthető film.')
 
 
@@ -972,7 +1021,7 @@ def catalog_search_prompt(kind='film'):
     add_root_folder('[COLOR FF72D5C9][B]Új keresés…[/B][/COLOR]', 'catalog_search_new', kind=kind)
     for query in history:
         item = xbmcgui.ListItem(label=query)
-        item.setArt(addon_art())
+        item.setArt(dict(addon_art(), **icon_art('history')))
         item.addContextMenuItems([('Törlés az előzményből', 'RunPlugin(%s)' % plugin_url(
             'search_history_delete', q=query, kind=kind))])
         xbmcplugin.addDirectoryItem(HANDLE, plugin_url('catalog_search', q=query, kind=kind), item, True)
@@ -999,6 +1048,14 @@ def catalog_search(query, kind='film'):
         catalog_search_new(kind)
         return
     remember_search(kind, query)
+    empty = ('Nincs sorozattalálat erre: ' if kind == 'series' else 'Nincs filmtalálat erre: ') + query
+    db = mozi_app._cache_db()      # visszalépéskor Kodi újrafuttatja a keresést: tíz percig a korábbi eredmény jön
+    cache_key = 'catalogsearch:%s:%s' % (kind, query.casefold())
+    cached = db.get_json(cache_key, 600) if db is not None else None
+    if isinstance(cached, list) and cached:
+        xbmc.log('[%s] catalog search "%s" from cache (%d groups)' % (ADDON_ID, query, len(cached)), xbmc.LOGINFO)
+        _show_catalog_results(cached, [], empty, kind=kind)
+        return
     heading = 'FLiX ViSiON · KÖZÖS KERESÉS'
     progress = mozi_app.BackgroundProgress(heading, 'Keresés előkészítése...')
     completed = [0]
@@ -1010,7 +1067,7 @@ def catalog_search(query, kind='film'):
             progress.update(50 + completed[0] * 20, '%s keresése kész: %s' % (name, message))
         start_message = 'Mafab.hu sorozatkeresése indul...' \
             if kind == 'series' else \
-            'Mafab, Mozipremierek, Filmek-Sorozatok és CineNuovo keresése indul...'
+            'Mafab és Mozipremierek keresése indul...'
         progress.update(12, start_message)
         groups, errors = search_catalog_records(query, kind, report)
         progress.update(96, 'Találatok deduplikálása és forráscímkézése...')
@@ -1019,7 +1076,11 @@ def catalog_search(query, kind='film'):
         xbmc.log('[%s] unified catalog search failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
     finally:
         progress.close()
-    empty = ('Nincs sorozattalálat erre: ' if kind == 'series' else 'Nincs filmtalálat erre: ') + query
+    if groups and not errors and db is not None:
+        try:
+            db.set_json(cache_key, groups)
+        except (TypeError, ValueError):
+            pass
     _show_catalog_results(groups, errors, empty, kind=kind)
 
 
@@ -1039,6 +1100,8 @@ def _search_series_source(site_id, query):
         return mozipont_search_series(query)
     if site_id == SRZT_SITE_ID:
         return srzt_search_series(query)
+    if site_id == REFILMEK_SITE_ID:
+        return refilmek_search_series(query)
     return search_site(site_id, query, 'series')
 
 
@@ -1053,6 +1116,8 @@ def _series_source_title_keys(site_id, entry):
         return mozipont_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
     if site_id == SRZT_SITE_ID:
         return srzt_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
+    if site_id == REFILMEK_SITE_ID:
+        return refilmek_get_series_title_keys(entry.get('url', ''), entry.get('title') or '')
     return get_series_title_keys(site_id, entry.get('url', ''), entry.get('title') or '')
 
 
@@ -1555,6 +1620,51 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
         finish('seasons', cache_to_disc=False)
         return
+    elif site_id == REFILMEK_SITE_ID:
+        progress = mozi_app.BackgroundProgress('FLiX ViSiON · REFILMEK',
+                                                'REFILMEK évadmappáinak előkészítése...')
+        try:
+            progress.update(10, 'REFILMEK sorozat-adatlap és évadlinkek lekérése...')
+            seasons = refilmek_get_seasons(url)
+            progress.update(94, '%d REFILMEK évadmappa előkészítése...' % len(seasons))
+        except Exception as exc:
+            xbmc.log('[%s] REFILMEK season extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            seasons = []
+        finally:
+            progress.close()
+        if len(seasons) == 1 and seasons[0].get('url'):
+            only = seasons[0]
+            refilmek_season(only.get('url', ''), only.get('season', ''), title, year, plot, poster)
+            return
+        for season in seasons:
+            season_title = season.get('title') or '%s. évad' % season.get('season', '')
+            item = xbmcgui.ListItem(label=season_title)
+            try:
+                tag = item.getVideoInfoTag()
+                tag.setTitle(season_title)
+                tag.setMediaType('season')
+                if str(season.get('season', '')).isdigit():
+                    tag.setSeason(int(season['season']))
+                tag.setTVShowTitle(title)
+                if plot:
+                    tag.setPlot(plot)
+            except (AttributeError, TypeError):
+                item.setInfo('video', {'title': season_title, 'mediatype': 'season',
+                                       'tvshowtitle': title, 'plot': plot})
+            art = addon_art()
+            if poster:
+                art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+            item.setArt(art)
+            item.setProperty('IsPlayable', 'false')
+            target = plugin_url('refilmek_season', season_url=season.get('url', ''),
+                                season=season.get('season', ''), title=title, year=year,
+                                plot=plot, poster=poster)
+            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        if not seasons:
+            xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a REFILMEK-adatlapon.',
+                                          xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('seasons', cache_to_disc=False)
+        return
     elif site_id == SRZT_SITE_ID:
         progress = mozi_app.BackgroundProgress('FLiX ViSiON · Sorozat.eu',
                                                 'Sorozat.eu évadmappáinak előkészítése...')
@@ -1876,6 +1986,63 @@ def mozipont_episode(episode_url, title='', series='', year='', plot='', poster=
     finish('videos', cache_to_disc=False)
 
 
+def refilmek_season(season_url, season='', title='', year='', plot='', poster=''):
+    try:
+        episodes = refilmek_get_episodes(season_url) if refilmek_is_season_url(season_url) else []
+    except Exception as exc:
+        xbmc.log('[%s] REFILMEK episode extraction failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        episodes = []
+    for episode in episodes:
+        episode_title = episode.get('title') or '%s. évad · %s. rész' % (
+            episode.get('season', season), episode.get('episode', ''))
+        item = xbmcgui.ListItem(label=episode_title)
+        try:
+            tag = item.getVideoInfoTag()
+            tag.setTitle(episode_title)
+            tag.setMediaType('episode')
+            tag.setTVShowTitle(title)
+            if str(episode.get('season', season)).isdigit():
+                tag.setSeason(int(episode.get('season', season)))
+            if str(episode.get('episode', '')).isdigit():
+                tag.setEpisode(int(episode['episode']))
+            if plot:
+                tag.setPlot(plot)
+        except (AttributeError, TypeError):
+            item.setInfo('video', {'title': episode_title, 'mediatype': 'episode',
+                                   'tvshowtitle': title, 'plot': plot})
+        art = addon_art()
+        if poster:
+            art.update({'thumb': poster, 'poster': poster, 'icon': poster, 'fanart': poster})
+        item.setArt(art)
+        item.setProperty('IsPlayable', 'false')
+        target = plugin_url('refilmek_episode', episode_url=episode.get('url', ''),
+                            title=episode_title, series=title, year=year,
+                            plot=plot, poster=poster)
+        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+    if not episodes:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a REFILMEK-évadban nincs listázható epizód.',
+                                      xbmcgui.NOTIFICATION_INFO, 4000)
+    finish('episodes', cache_to_disc=False)
+
+
+def refilmek_episode(episode_url, title='', series='', year='', plot='', poster=''):
+    try:
+        sources = refilmek_get_episode_sources(episode_url)
+    except Exception as exc:
+        xbmc.log('[%s] REFILMEK provider lookup failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        sources = []
+    if not sources:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez az epizódhoz most nem található forrás.',
+                                      xbmcgui.NOTIFICATION_WARNING, 5000)
+        finish('videos', succeeded=False, cache_to_disc=False)
+        return
+    display_title = title or series or 'Epizód'
+    hosts.META = {'title': display_title, 'year': year, 'plot': plot or series,
+                  'poster': poster, 'fanart': poster, 'mediatype': 'episode'}
+    hosts.render_host_rows(display_title, sources)
+    finish('videos', cache_to_disc=False)
+
+
 def srzt_season(season_url, season='', title='', year='', plot='', poster=''):
     try:
         episodes = srzt_get_episodes(season_url) if srzt_is_season_url(season_url) else []
@@ -2057,6 +2224,14 @@ def dispatch():
         mozipont_episode(params.get('episode_url', ''), params.get('title', ''),
                          params.get('series', ''), params.get('year', ''),
                          params.get('plot', ''), params.get('poster', ''))
+    elif action == 'refilmek_season':
+        refilmek_season(params.get('season_url', ''), params.get('season', ''),
+                        params.get('title', ''), params.get('year', ''),
+                        params.get('plot', ''), params.get('poster', ''))
+    elif action == 'refilmek_episode':
+        refilmek_episode(params.get('episode_url', ''), params.get('title', ''),
+                         params.get('series', ''), params.get('year', ''),
+                         params.get('plot', ''), params.get('poster', ''))
     elif action == 'srzt_season':
         srzt_season(params.get('season_url', ''), params.get('season', ''),
                         params.get('title', ''), params.get('year', ''),
@@ -2091,7 +2266,7 @@ def dispatch():
     elif action == 'common_catalog_menu':
         show_common_catalog_menu()
     elif action == 'catalog_feed':
-        catalog_feed(params.get('feed', ''))
+        catalog_feed(params.get('feed', ''), params.get('part', ''))
     elif action == 'genre_parts':
         show_genre_parts(params.get('slug', ''), params.get('gname', ''))
     elif action == 'genre_list':

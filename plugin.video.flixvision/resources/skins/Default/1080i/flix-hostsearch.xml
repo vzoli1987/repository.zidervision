@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <defaultcontrol always="true">300</defaultcontrol>
+  <animation effect="fade" time="250">WindowOpen</animation>
+  <animation effect="fade" time="180">WindowClose</animation>
+  <controls>
+    <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <texture background="true">$INFO[Window.Property(fanart)]</texture><aspectratio>scale</aspectratio></control>
+    <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <texture>white.png</texture><colordiffuse>B8070A12</colordiffuse></control>
+    <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <texture>fade_side.png</texture><colordiffuse>99000000</colordiffuse></control>
+    <control type="image"><left>0</left><top>540</top><width>1920</width><height>540</height>
+      <texture>fade.png</texture><colordiffuse>99000000</colordiffuse></control>
+
+    <!-- bal oldal: poszter, cím -->
+    <control type="group">
+      <left>110</left><top>120</top>
+      <control type="image"><left>-10</left><top>-10</top><width>420</width><height>620</height>
+        <texture border="18">round.png</texture><colordiffuse>40FFFFFF</colordiffuse>
+        <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="image"><left>0</left><top>0</top><width>400</width><height>600</height>
+        <texture background="true">$INFO[Window.Property(poster)]</texture><aspectratio>scale</aspectratio>
+        <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="label"><left>0</left><top>620</top><width>420</width><height>110</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
+        <label>$INFO[Window.Property(title)]</label><visible>!String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="label"><left>0</left><top>740</top><width>420</width><height>34</height>
+        <font>font13</font><textcolor>FFD9B15F</textcolor><label>$INFO[Window.Property(subtitle)]</label>
+        <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="label"><left>0</left><top>0</top><width>420</width><height>330</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline><aligny>bottom</aligny>
+        <label>$INFO[Window.Property(title)]</label><visible>String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="label"><left>0</left><top>340</top><width>420</width><height>34</height>
+        <font>font13</font><textcolor>FFD9B15F</textcolor><label>$INFO[Window.Property(subtitle)]</label>
+        <visible>String.IsEmpty(Window.Property(poster))</visible></control>
+    </control>
+
+    <!-- jobb oldal: fázis, százalék, sáv -->
+    <control type="label"><left>600</left><top>112</top><width>900</width><height>40</height>
+      <font>font14</font><textcolor>FFBCA8E8</textcolor><label>$INFO[Window.Property(phase)]</label></control>
+    <control type="label"><left>600</left><top>150</top><width>1000</width><height>40</height>
+      <font>font13</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(current)]</label></control>
+    <control type="label"><left>1500</left><top>104</top><width>310</width><height>90</height>
+      <align>right</align><font>font45</font><textcolor>FFFF9E64</textcolor><label>$INFO[Window.Property(percent_text)]</label></control>
+    <control type="image"><left>600</left><top>212</top><width>1210</width><height>14</height>
+      <texture border="7">round.png</texture><colordiffuse>33FFFFFF</colordiffuse></control>
+    <control type="progress" id="200"><left>600</left><top>212</top><width>1210</width><height>14</height>
+      <texturebg colordiffuse="00FFFFFF">white.png</texturebg>
+      <lefttexture colordiffuse="FF72D5C9">white.png</lefttexture>
+      <midtexture colordiffuse="FF72D5C9">white.png</midtexture>
+      <righttexture colordiffuse="FF72D5C9">white.png</righttexture>
+      <overlaytexture colordiffuse="00FFFFFF">white.png</overlaytexture></control>
+
+    <!-- adaptercsempék -->
+    <control type="panel" id="100"><left>600</left><top>262</top><width>1210</width><height>530</height>
+      <orientation>vertical</orientation>
+      <scrolltime>200</scrolltime>
+      <itemlayout width="403" height="90">
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>26FFFFFF</colordiffuse></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>8C2E9E63</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),done)</visible></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>8CC99A2E</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),busy)</visible>
+            <animation effect="fade" start="55" end="100" time="650" pulse="true" condition="true">Conditional</animation></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>8CC4453F</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),error)</visible></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>14FFFFFF</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),empty)</visible></control>
+          <control type="image"><left>18</left><top>14</top><width>54</width><height>54</height>
+            <texture fallback="adapter.png">$INFO[ListItem.Icon]</texture><aspectratio>keep</aspectratio></control>
+          <control type="label"><left>86</left><top>10</top><width>210</width><height>30</height>
+            <font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+          <control type="label"><left>86</left><top>44</top><width>230</width><height>26</height>
+            <font>font12</font><textcolor>D9FFFFFF</textcolor><label>$INFO[ListItem.Label2]</label></control>
+          <control type="label"><left>290</left><top>6</top><width>90</width><height>70</height>
+            <align>right</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[ListItem.Property(count)]</label></control>
+      </itemlayout>
+      <focusedlayout width="403" height="90">
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>26FFFFFF</colordiffuse></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>8C2E9E63</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),done)</visible></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>8CC99A2E</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),busy)</visible>
+            <animation effect="fade" start="55" end="100" time="650" pulse="true" condition="true">Conditional</animation></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>8CC4453F</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),error)</visible></control>
+          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
+            <texture border="18">round.png</texture><colordiffuse>14FFFFFF</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),empty)</visible></control>
+          <control type="image"><left>18</left><top>14</top><width>54</width><height>54</height>
+            <texture fallback="adapter.png">$INFO[ListItem.Icon]</texture><aspectratio>keep</aspectratio></control>
+          <control type="label"><left>86</left><top>10</top><width>210</width><height>30</height>
+            <font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
+          <control type="label"><left>86</left><top>44</top><width>230</width><height>26</height>
+            <font>font12</font><textcolor>D9FFFFFF</textcolor><label>$INFO[ListItem.Label2]</label></control>
+          <control type="label"><left>290</left><top>6</top><width>90</width><height>70</height>
+            <align>right</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[ListItem.Property(count)]</label></control>
+      </focusedlayout>
+    </control>
+
+    <!-- minőségszámlálók -->
+    <control type="group"><left>600</left><top>830</top><width>1210</width><height>100</height>
+        <control type="group">
+          <left>0</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FFBCA8E8</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FFBCA8E8</textcolor><label>4K</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_4k)]</label></control>
+        </control>
+        <control type="group">
+          <left>150</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FF72D5C9</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FF72D5C9</textcolor><label>1080p</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_1080)]</label></control>
+        </control>
+        <control type="group">
+          <left>300</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FF77B5FF</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FF77B5FF</textcolor><label>720p</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_720)]</label></control>
+        </control>
+        <control type="group">
+          <left>450</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FF66CC88</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FF66CC88</textcolor><label>HD</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_hd)]</label></control>
+        </control>
+        <control type="group">
+          <left>600</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FFA7B0BA</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FFA7B0BA</textcolor><label>SD</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_sd)]</label></control>
+        </control>
+        <control type="group">
+          <left>750</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FFFFB86C</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FFFFB86C</textcolor><label>DVD</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_dvd)]</label></control>
+        </control>
+        <control type="group">
+          <left>900</left><top>0</top><width>140</width><height>100</height>
+          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
+            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
+          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
+            <texture>white.png</texture><colordiffuse>FFFF7777</colordiffuse></control>
+          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
+            <align>center</align><font>font12</font><textcolor>FFFF7777</textcolor><label>CAM</label></control>
+          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
+            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(q_cam)]</label></control>
+        </control>
+      <control type="group"><left>1050</left><top>0</top><width>160</width><height>100</height>
+        <control type="image"><left>0</left><top>0</top><width>160</width><height>100</height>
+          <texture border="18">round.png</texture><colordiffuse>4DFF9E64</colordiffuse></control>
+        <control type="label"><left>0</left><top>12</top><width>160</width><height>28</height>
+          <align>center</align><font>font12</font><textcolor>FFFFD2B0</textcolor><label>ÖSSZESEN</label></control>
+        <control type="label"><left>0</left><top>38</top><width>160</width><height>52</height>
+          <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_total)]</label></control>
+      </control>
+    </control>
+
+    <control type="label"><left>600</left><top>992</top><width>900</width><height>40</height>
+      <font>font12</font><textcolor>99FFFFFF</textcolor><label>$INFO[Window.Property(hint)]</label></control>
+    <control type="button" id="300"><left>1610</left><top>978</top><width>200</width><height>60</height>
+      <label>MÉGSE</label><font>font13</font><align>center</align><aligny>center</aligny>
+      <textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor>
+      <texturenofocus border="18" colordiffuse="55FFFFFF">round.png</texturenofocus>
+      <texturefocus border="18" colordiffuse="FFE0603F">round.png</texturefocus></control>
+  </controls>
+</window>

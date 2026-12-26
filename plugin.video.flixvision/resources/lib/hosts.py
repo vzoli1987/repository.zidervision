@@ -166,10 +166,12 @@ def source_quality_sort_key(source):
     else:
         rank = 8
     # CAM-felvételek leghátul; előttük a feliratos / eredeti nyelvű sorok; elöl a szinkronosak
+    language_rank = source_language_rank(source)
     return (
         1 if cam else 0,
-        source_language_rank(source),
+        0 if language_rank <= 1 else language_rank,   # az ismeretlen nyelvű sor is a magyar csoportba tartozik: a minőség dönt
         rank,
+        language_rank,                                # azonos minőségnél az egyértelműen magyar elöl
         str(source.get('adapter_name', '')).casefold(),
         str(source.get('host', '')).casefold(),
         str(source.get('language', '')).casefold()
@@ -199,8 +201,34 @@ def add_quality_counts(counts, sources):
         counts['Összesen'] += 1
 
 
+def adapters_init(progress, names):
+    """A látványos keresőablak csempéi (a régi ablaknak nincs ilyen: nem csinál semmit)."""
+    fn = getattr(progress, 'set_adapters', None)
+    if callable(fn):
+        try:
+            fn(list(names))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def adapter_mark(progress, name, state, count=None, note=''):
+    fn = getattr(progress, 'adapter_mark', None)
+    if callable(fn):
+        try:
+            fn(name, state, count, note)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def update_source_progress(progress, percent, page_name, completed, total, counts, phase):
     percent = max(0, min(100, int(percent)))
+    structured = getattr(progress, 'set_state', None)
+    if callable(structured):
+        try:
+            structured(percent, page_name, completed, total, counts, phase)
+            return
+        except Exception:  # noqa: BLE001
+            pass
     frames = ('[>   ]', '[=>  ]', '[==> ]', '[===>]')
     frame = frames[(int(completed) + percent) % len(frames)]
     line1 = '[COLOR FFBCA8E8]%s[/COLOR]  [COLOR FF72D5C9]%s[/COLOR]  [COLOR FFFF9E64]%d%%[/COLOR]' % (
@@ -277,6 +305,83 @@ def save_host_cache(title, movie_path, sources):
                     {'schema': HOST_CACHE_SCHEMA, 'fetched_at': time.time(), 'sources': sources})
 
 
+def wait_progress_window_closed(timeout=4.0):
+    """A progress window that was just closed is still on screen for a moment; opening the next one
+    on top of it froze Kodi (autoplay of a single source starts the player script at once)."""
+    deadline = time.time() + timeout
+    try:
+        while time.time() < deadline:
+            if not xbmc.getCondVisibility('Window.IsActive(progressdialog) | Window.IsActive(extendedprogressdialog)'):
+                break
+            xbmc.sleep(100)
+        xbmc.sleep(150)         # and a short breath after it has gone
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class PausableProgress(object):
+    """xbmcgui.DialogProgress that can be closed while a question dialog is on screen and reopened after it.
+
+    Two modal windows stacked on each other are fragile in Kodi: the progress window gives way to the
+    question and comes back with the last state."""
+    def __init__(self):
+        self._dialog = None
+        self._heading = ''
+        self._last = (0, ' ')
+
+    def create(self, heading, message=' '):
+        self._heading = heading
+        self._last = (0, message or ' ')
+        wait_progress_window_closed()
+        self._dialog = xbmcgui.DialogProgress()
+        self._dialog.create(heading, message or ' ')
+
+    def update(self, percent, message=' '):
+        self._last = (percent, message)
+        if self._dialog is not None:
+            self._dialog.update(percent, message)
+
+    def iscanceled(self):
+        return bool(self._dialog is not None and self._dialog.iscanceled())
+
+    def close(self):
+        if self._dialog is not None:
+            try:
+                self._dialog.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self._dialog = None
+
+    def suspend(self):
+        self.close()
+
+    def resume(self):
+        if self._dialog is None:
+            wait_progress_window_closed()
+            self._dialog = xbmcgui.DialogProgress()
+            self._dialog.create(self._heading, self._last[1] or ' ')
+            try:
+                self._dialog.update(*self._last)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class paused(object):
+    """with paused(progress): ... a question dialog ... (any progress object without suspend() is left alone)"""
+    def __init__(self, progress):
+        self.progress = progress if hasattr(progress, 'suspend') else None
+
+    def __enter__(self):
+        if self.progress is not None:
+            self.progress.suspend()
+        return self
+
+    def __exit__(self, *exc):
+        if self.progress is not None:
+            self.progress.resume()
+        return False
+
+
 def add_adapter_hosts(title, path):
     """Automatically search providers on movie open, showing live progress and host rows."""
     cached_sources = load_host_cache(title, path)
@@ -286,10 +391,20 @@ def add_adapter_hosts(title, path):
     records = []
     errors = []
     counts = quality_counts()
-    progress = xbmcgui.DialogProgress()
-    progress.create('HOSTKERESÉS  |  %s' % title, 'Forrásoldalak előkészítése...')
+    from . import visual
+    wait_progress_window_closed()
+    progress = visual.make_search_progress(
+        'HOSTKERESÉS  |  %s' % title, 'Forrásoldalak előkészítése...', title=title,
+        year=META.get('year', '') if isinstance(META, dict) else '',
+        poster=META.get('poster', '') if isinstance(META, dict) else '',
+        fanart=META.get('fanart', '') if isinstance(META, dict) else '',
+        fallback=PausableProgress)
     cancelled = False
     total_adapters = len(ADAPTERS)
+    adapters_init(progress, [adapter.name for adapter in ADAPTERS])
+    for adapter in ADAPTERS:
+        adapter_mark(progress, adapter.name, 'busy')
+    found_counts = {}
     search_context = dict(META) if isinstance(META, dict) else {}
     def search_one(adapter):
         with timed('adapter search %s' % adapter.name):
@@ -316,6 +431,13 @@ def add_adapter_hosts(title, path):
                     if exc is not None:
                         errors.append('%s: %s' % (adapter.name, exc))
                         xbmc.log('%s adapter search failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+                        adapter_mark(progress, adapter.name, 'error')
+                    else:
+                        found_counts[adapter.name] = len(found)
+                        if found:
+                            adapter_mark(progress, adapter.name, 'wait', None, 'találat: %d film' % len(found))
+                        else:
+                            adapter_mark(progress, adapter.name, 'none')
                     update_source_progress(
                         progress, int(25 * done / max(1, total_adapters)),
                         adapter.name, done, total_adapters, counts, 'FORRÁSKERESÉS'
@@ -355,17 +477,27 @@ def add_adapter_hosts(title, path):
         candidates = [group for _, group in ranked[:6]]
         if len(candidates) == 1:
             candidate_title = candidates[0].get('title', 'Ismeretlen cím')
-            if xbmcgui.Dialog().yesno(
-                'Nem pontos címegyezés', 'A forrás ezt találta: %s' % candidate_title,
-                'Ez a keresett film: %s?' % title
-            ):
+            with paused(progress):
+                same = xbmcgui.Dialog().yesno(
+                    'Nem pontos címegyezés', 'A forrás ezt találta: %s' % candidate_title,
+                    'Ez a keresett film: %s?' % title
+                )
+            if same:
                 matches = candidates
         elif candidates:
-            choice = xbmcgui.Dialog().select('Lehetséges címek', [g.get('title', 'Film') for g in candidates])
+            with paused(progress):
+                choice = xbmcgui.Dialog().select('Lehetséges címek', [g.get('title', 'Film') for g in candidates])
             if choice >= 0:
                 matches = [candidates[choice]]
 
-    matches = confirm_extra_groups(wanted, groups, matches, cancelled)
+    matches = confirm_extra_groups(wanted, groups, matches, cancelled, progress)
+    try:
+        for _g in matches:
+            for _m in _g.get('movies', []):
+                xbmc.log('%s match for "%s": group=%r adapter=%s title=%r year=%s url=%s' % (
+                    ADDON_ID, title, _g.get('title'), _m.get('adapter_id'), _m.get('title'), _m.get('year'), _m.get('url')), xbmc.LOGINFO)
+    except Exception:  # noqa: BLE001
+        pass
     sources = []
     if matches and not cancelled:
         group = dict(matches[0])
@@ -383,6 +515,13 @@ def add_adapter_hosts(title, path):
         tasks = [(movie, by_id.get(movie.get('adapter_id'))) for movie in group.get('movies', [])]
         tasks = [(movie, adapter) for movie, adapter in tasks if adapter]
         seen = {}
+        task_names = {adapter.name for _, adapter in tasks}
+        for adapter in ADAPTERS:
+            if adapter.name in task_names:
+                adapter_mark(progress, adapter.name, 'busy', None, 'hostok olvasása...')
+            elif found_counts.get(adapter.name):
+                adapter_mark(progress, adapter.name, 'none', None, 'más című találat')
+        row_counts = {}
 
         def sources_one(movie, adapter):
             with timed('adapter sources %s' % adapter.name):
@@ -393,16 +532,46 @@ def add_adapter_hosts(title, path):
                     return adapter, found, None
                 except Exception as exc:  # noqa: BLE001
                     return adapter, [], exc
+        def ingest(adapter, found, exc):
+            """One finished adapter: its rows go into the list and into the live counters."""
+            if exc is not None:
+                errors.append('%s: %s' % (adapter.name, exc))
+                xbmc.log('%s source listing failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+                adapter_mark(progress, adapter.name, 'error')
+                return
+            accepted = []
+            for source in found:
+                if source.get('source_url') and not source.get('parent_resolve_only'):
+                    key = ('embed', str(source['source_url']).casefold())   # same embed from two adapters: one row
+                else:
+                    key = (
+                        source['adapter_name'], str(source.get('host', '')).casefold(),
+                        str(source.get('quality', '')).casefold(), str(source.get('language', '')).casefold(),
+                        str(source.get('source_url') or source.get('source_page_url') or source.get('play_url', '')).casefold()
+                    )
+                if key not in seen:
+                    seen[key] = source
+                    sources.append(source)
+                    accepted.append(source)
+                elif key[0] == 'embed' and source['adapter_name'] not in seen[key]['adapter_name'].split(' + '):
+                    seen[key]['adapter_name'] += ' + ' + source['adapter_name']   # same row from a mirror site: show both names
+            add_quality_counts(counts, accepted)
+            row_counts[adapter.name] = row_counts.get(adapter.name, 0) + len(accepted)
+            adapter_mark(progress, adapter.name, 'done' if row_counts[adapter.name] else 'none',
+                         row_counts[adapter.name] or None, 'host' if row_counts[adapter.name] else 'nincs host')
+
         try:
             pool = ThreadPoolExecutor(max_workers=max(1, len(tasks)))
             try:
                 futures = [pool.submit(sources_one, movie, adapter) for movie, adapter in tasks]
-                pending, done = set(futures), 0
+                pending, done, ingested = set(futures), 0, set()
                 while pending and not cancelled:
                     finished = {f for f in pending if f.done()}
                     pending -= finished
                     for fut in finished:
                         done += 1
+                        ingested.add(fut)
+                        ingest(*fut.result())       # the counters move while the window is still open
                         update_source_progress(
                             progress, 25 + int(75 * done / max(1, len(tasks))), fut.result()[0].name,
                             done, len(tasks), counts, 'HOSTOK KIOLVASÁSA'
@@ -411,36 +580,20 @@ def add_adapter_hosts(title, path):
                         cancelled = True
                     elif pending:
                         time.sleep(0.1)
-                for fut in futures:     # adapter order stays stable
-                    if not fut.done():
-                        continue
-                    adapter, found, exc = fut.result()
-                    if exc is not None:
-                        errors.append('%s: %s' % (adapter.name, exc))
-                        xbmc.log('%s source listing failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
-                        continue
-                    accepted = []
-                    for source in found:
-                        if source.get('source_url') and not source.get('parent_resolve_only'):
-                            key = ('embed', str(source['source_url']).casefold())   # same embed from two adapters: one row
-                        else:
-                            key = (
-                                source['adapter_name'], str(source.get('host', '')).casefold(),
-                                str(source.get('quality', '')).casefold(), str(source.get('language', '')).casefold(),
-                                str(source.get('source_url') or source.get('source_page_url') or source.get('play_url', '')).casefold()
-                            )
-                        if key not in seen:
-                            seen[key] = source
-                            sources.append(source)
-                            accepted.append(source)
-                        elif key[0] == 'embed' and source['adapter_name'] not in seen[key]['adapter_name'].split(' + '):
-                            seen[key]['adapter_name'] += ' + ' + source['adapter_name']   # same row from a mirror site: show both names
-                    add_quality_counts(counts, accepted)
+                for fut in futures:     # an adapter that finished while the user cancelled still counts
+                    if fut.done() and fut not in ingested:
+                        ingest(*fut.result())
             finally:
                 _stop_pool(pool)
         except Exception as exc:
             errors.append('Forráslista: %s' % exc)
             xbmc.log('%s progress/source error: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+    if sources and not cancelled:
+        try:
+            update_source_progress(progress, 100, 'kész: %d találat' % len(sources), 1, 1, counts, 'KÉSZ')
+            time.sleep(0.8)      # a pillanat, amíg a végső darabszám látszik
+        except Exception:  # noqa: BLE001
+            pass
     progress.close()
 
     if not cancelled:
@@ -506,7 +659,15 @@ def resolver_supports(source):
     return ok
 
 
-def confirm_extra_groups(wanted, groups, matches, cancelled=False):
+_QUALIFIER_RE = re.compile(r'\s*[\(\[][^)\]]*(?:felirat|szinkron|magyar|hdcam|\bcam\b|mozis|hd|dvd|bluray|webrip)[^)\]]*[\)\]]', re.I)
+
+
+def _strip_qualifiers(title):
+    """„Tágra zárt szemek (feliratos)” -> „Tágra zárt szemek”."""
+    return _QUALIFIER_RE.sub('', title or '').strip()
+
+
+def confirm_extra_groups(wanted, groups, matches, cancelled=False, progress=None):
     """Van pontos címegyezés, de egy másik forrás hasonló című csoportot is adott (pl. „Sikoly 7 – Hetedik”):
     rákérdezünk, hogy ugyanaz a film-e, és igen esetén a forrásai is bekerülnek. Eltérő szám (Sikoly 5 / 7) soha."""
     if not matches or cancelled or not wanted:
@@ -515,11 +676,15 @@ def confirm_extra_groups(wanted, groups, matches, cancelled=False):
     wanted_tokens = set(wanted.split()) - stopwords
     wanted_numbers = {t for t in wanted_tokens if t.isdigit()}
     taken = {id(group) for group in matches}
+    accepted_auto = []
     ranked = []
     for group in groups:
         if id(group) in taken:
             continue
         candidate = normalize_title(group.get('title', ''))
+        if normalize_title(_strip_qualifiers(group.get('title', ''))) == wanted:
+            accepted_auto.append(group)      # ugyanaz a cím, csak „(feliratos)” stb. toldalékkal: nem kérdezünk
+            continue
         tokens = set(candidate.split()) - stopwords
         if {t for t in tokens if t.isdigit()} != wanted_numbers:
             continue
@@ -529,20 +694,51 @@ def confirm_extra_groups(wanted, groups, matches, cancelled=False):
         if similarity >= 0.80 or (shared and similarity >= 0.40 and overlap >= 0.60):
             ranked.append((max(similarity, overlap), group))
     ranked.sort(key=lambda entry: entry[0], reverse=True)
-    accepted = list(matches)
+    accepted = list(matches) + accepted_auto
     for _, group in ranked[:2]:
-        if xbmcgui.Dialog().yesno('Hasonló című találat', 'Egy másik forrás ezt találta: %s' % group.get('title', 'Ismeretlen cím'),
-                                  'Ugyanaz a film? (a forrásai is bekerülnek a listába)'):
+        with paused(progress):
+            same = xbmcgui.Dialog().yesno('Hasonló című találat',
+                                          'Egy másik forrás ezt találta: %s\nUgyanaz a film? (a forrásai is bekerülnek a listába)'
+                                          % group.get('title', 'Ismeretlen cím'),
+                                          nolabel='Nem', yeslabel='Igen')
+        if same:
             accepted.append(group)
     return accepted
 
 
+def _wait_busy_gone(timeout=6.0):
+    """Waits until Kodi's busy dialog (shown while the plugin folder loads) is gone."""
+    waited = 0.0
+    while waited < timeout:
+        try:
+            if not xbmc.getCondVisibility('Window.IsActive(busydialog) | Window.IsActive(busydialognocancel)'):
+                return True
+        except Exception:  # noqa: BLE001
+            return True
+        xbmc.sleep(100)
+        waited += 0.1
+    return False
+
+
 def autoplay_single(url):
-    """Egyetlen forrás esetén nincs mit választani: a lejátszás rögtön indul, a lista nem nyílik meg
-    (a hívó mappa érvénytelenül zárul, így a Vissza az előző listára visz)."""
-    xbmc.executebuiltin('PlayMedia("%s")' % url)
-    xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+    """Egyetlen forrás esetén nincs mit választani: a lejátszás magától indul.
+    A mappa előbb rendesen lezárul (egy „Lejátszás” sorral, így a Vissza nem hibás mappára visz), és a
+    PlayMedia csak azután megy ki, hogy a Kodi elfoglaltság-ablaka bezárult. (Korábban a PlayMedia a mappa
+    betöltése közben ment ki, a mappát pedig érvénytelenül zártuk: a két párhuzamos szkript versenye időnként
+    lefagyasztotta a Kodit.)"""
+    item = xbmcgui.ListItem(label='[COLOR FF72D5C9]▶ Lejátszás[/COLOR]')
+    item.setProperty('IsPlayable', 'true')
+    xbmcplugin.addDirectoryItem(HANDLE, url, item, False)
+    xbmcplugin.endOfDirectory(HANDLE, succeeded=True)
     xbmcplugin.endOfDirectory = lambda *args, **kwargs: None   # a hívó utólagos finish()-e már ne zárja újra
+    _wait_busy_gone()
+    xbmc.sleep(350)
+    try:
+        if xbmc.Monitor().abortRequested():
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    xbmc.executebuiltin('PlayMedia("%s")' % url)
     return True
 
 
@@ -578,31 +774,9 @@ def render_host_rows(title, sources, cancelled=False, errors=None, respect_only_
     if len(sources) == 1:
         autoplay_single(plugin_url('play_sources', token=token, index=0))
         return
+    stats = _stats_load()
     for index, source in enumerate(sources):
-        host = re.sub(r'\[/?COLOR[^\]]*\]', '', str(source.get('host', 'ismeretlen host')), flags=re.I)
-        provider = re.sub(r'\[/?COLOR[^\]]*\]', '', str(source.get('adapter_name', 'FORRÁS')), flags=re.I)
-        quality = re.sub(r'\[/?COLOR[^\]]*\]', '', str(source.get('quality', '') or 'N/A'), flags=re.I)
-        details = re.sub(r'\[/?COLOR[^\]]*\]', '', source_details_text(source), flags=re.I)
-        label = (
-            '[COLOR %s][B]%s[/B][/COLOR]  |  [COLOR FFE6ECF2]%s[/COLOR]  |  '
-            '[COLOR FFD9B15F]%s[/COLOR]'
-        ) % (quality_color(quality), quality, host, provider)
-        label += '  |  [COLOR FFBCA8E8]%s[/COLOR]' % (details or 'N/A')
-        item = xbmcgui.ListItem(label=label)
-        info = {'title': title, 'mediatype': 'movie'}
-        if META.get('plot'):
-            info['plot'] = META['plot']
-        if META.get('year'):
-            info['year'] = META['year']
-        set_video_info(item, info)
-        art = {}
-        if META.get('poster'):
-            art.update({'thumb': META['poster'], 'poster': META['poster']})
-        if META.get('fanart'):
-            art['fanart'] = META['fanart']
-        if art:
-            item.setArt(art)
-        item.setProperty('IsPlayable', 'true')
+        item = build_host_item(source, title, META, stats)
         xbmcplugin.addDirectoryItem(HANDLE, plugin_url('play_sources', token=token, index=index), item, False)
 
 
@@ -614,6 +788,288 @@ def resolved_stream_url(result):
     if isinstance(result, str) and result.startswith(('http://', 'https://')):
         return result
     return ''
+
+
+_HU_SUB_RE = re.compile(r'(?:^|[^a-z0-9])(hu|hun|hungarian|magyar)(?:[^a-z0-9]|$)')
+
+
+def order_subtitles(subtitles):
+    """Subtitle urls from a resolver: Hungarian first (Kodi picks the first external track)."""
+    if isinstance(subtitles, dict):
+        pairs = [(str(key).casefold(), str(value)) for key, value in subtitles.items()]
+    elif isinstance(subtitles, (list, tuple)):
+        pairs = [('', str(value)) for value in subtitles]
+    else:
+        return []
+    pairs = [(key, value) for key, value in pairs if value.startswith(('http://', 'https://'))]
+
+    def is_hungarian(pair):
+        key, value = pair
+        path = urlparse(value).path.casefold()
+        return bool(_HU_SUB_RE.search(key) or _HU_SUB_RE.search(path))
+
+    pairs.sort(key=lambda pair: 0 if is_hungarian(pair) else 1)     # stable: the rest keeps its order
+    return [value for _key, value in pairs]
+
+
+def resolve_with_subtitles(source_url):
+    """ResolveURL's resolve() drops the subtitle tracks a host publishes (Voe has about 30).
+
+    The resolver itself can return them: get_media_url(host, media_id, subs=True) gives
+    (stream, {label: url}). Only resolvers that accept `subs` are asked; anything else, or any
+    failure, gives ('', []) and the ordinary resolve() runs as before.
+    """
+    if not resolveurl:
+        return '', []
+    try:
+        media = resolveurl.HostedMediaFile(source_url)
+        if not media or not media.valid_url():
+            return '', []
+        resolvers = media.get_resolvers()
+        if not resolvers:
+            return '', []
+        resolver = resolvers[0]
+        try:
+            import inspect
+            if 'subs' not in inspect.signature(resolver.get_media_url).parameters:
+                return '', []
+        except (TypeError, ValueError):
+            return '', []
+        host, media_id = resolver.get_host_and_id(source_url)
+        result = resolver.get_media_url(host, media_id, subs=True)
+        if isinstance(result, (tuple, list)) and len(result) >= 2:
+            stream, tracks = result[0], order_subtitles(result[1])
+        else:
+            stream, tracks = result, []
+        if isinstance(stream, str) and stream.startswith('//'):      # what HostedMediaFile does as well
+            stream = 'http:' + stream
+        return resolved_stream_url(stream), tracks
+    except Exception as exc:  # noqa: BLE001 - never block playback for a subtitle feature
+        xbmc.log('%s subtitle-aware resolve failed: %s' % (ADDON_ID, exc), xbmc.LOGINFO)
+        return '', []
+
+
+# --- host-megbízhatóság (a lejátszási próbák eredményéből) -------------------------------------------------
+
+_STAT_KEY = 'hoststat'
+_STAT_TTL = 30 * 86400
+
+
+def _plain(value):
+    return re.sub(r'\[/?COLOR[^\]]*\]|\[/?B\]', '', str(value or ''), flags=re.I).strip()
+
+
+def _stat_key(host):
+    from . import visual
+    key = visual.host_key(host)
+    return key if key != 'host' else _plain(host).lower()[:60]
+
+
+def _stats_load():
+    try:
+        db = _db()
+        data = db.get_json(_STAT_KEY, _STAT_TTL) if db is not None else None
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def record_host_result(host, ok):
+    """Egy lejátszási próba eredménye: [sikeres, sikertelen] darabszám hostonként (30 napig él)."""
+    try:
+        key = _stat_key(host)
+        db = _db()
+        if not key or db is None:
+            return
+        data = _stats_load()
+        entry = list(data.get(key) or [0, 0])
+        entry[0 if ok else 1] += 1
+        data[key] = entry
+        db.set_json(_STAT_KEY, data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def host_trust(host, stats=None):
+    """'good' (már lejátszott nálad), 'bad' (többször sem sikerült), különben ''."""
+    entry = (stats if stats is not None else _stats_load()).get(_stat_key(host))
+    if not entry or len(entry) != 2:
+        return ''
+    ok, bad = entry
+    if ok >= 1 and ok >= bad:
+        return 'good'
+    if bad >= 2 and ok == 0:
+        return 'bad'
+    return ''
+
+
+def language_badge(source):
+    """Színes nyelvjelvény; a címke a forrásoldal adata (a hangsávot nem ellenőrizzük)."""
+    raw = _plain(source_details_text(source))
+    rank = source_language_rank(source)
+    if rank == 0:
+        label = 'Magyar' if raw.lower() in ('', 'hu', 'hun') else raw
+        color = 'FF66CC88'
+    elif rank == 2:
+        label, color = raw or 'Felirat', 'FF77B5FF'
+    elif rank == 3:
+        label, color = raw or 'Eredeti nyelv', 'FFFFB86C'
+    else:
+        return '[COLOR FF9AA6B2]nyelv ismeretlen[/COLOR]'
+    return '[COLOR %s][B]%s[/B][/COLOR] [COLOR FF6B7787]· oldal szerint[/COLOR]' % (color, label)
+
+
+_TRUST_TEXT = {
+    'good': ('[COLOR FF66CC88]bevált[/COLOR]', 'bevált: már lejátszott nálad'),
+    'bad': ('[COLOR FFFF7777]gyanús[/COLOR]', 'gyanús: többször sem sikerült nálad'),
+    '': ('', 'még nincs adat'),
+}
+
+
+def build_host_item(source, title, meta=None, stats=None):
+    """Egy host-sor: host-ikon, színes minőség- és nyelvjelvény, adapter, megbízhatósági jel."""
+    from . import visual
+    meta = meta if isinstance(meta, dict) else {}
+    host = _plain(source.get('host') or 'ismeretlen host')
+    provider = _plain(source.get('adapter_name') or 'FORRÁS')
+    quality = _plain(source.get('quality') or '') or 'N/A'
+    trust = host_trust(host, stats)
+    label = '[COLOR %s][B]%s[/B][/COLOR]   [COLOR FFFFFFFF][B]%s[/B][/COLOR]   [COLOR FF6B7787]·[/COLOR]   [COLOR FFD9B15F]%s[/COLOR]' % (
+        quality_color(quality), quality, host, provider)
+    if _TRUST_TEXT[trust][0]:
+        label += '   ' + _TRUST_TEXT[trust][0]
+    item = xbmcgui.ListItem(label=label, label2=language_badge(source))
+    plot = ['[B]%s[/B]' % host,
+            'Forrás: %s' % provider,
+            'Minőség (a forrásoldal szerint): %s' % quality,
+            'Nyelv (a forrásoldal szerint): %s' % (_plain(source_details_text(source)) or 'nincs megadva'),
+            'Megbízhatóság: %s' % _TRUST_TEXT[trust][1]]
+    if meta.get('plot'):
+        plot.append('')
+        plot.append(meta['plot'])
+    info = {'title': title, 'mediatype': 'movie', 'plot': '\n'.join(plot)}
+    if meta.get('year'):
+        info['year'] = meta['year']
+    set_video_info(item, info)
+    icon = visual.host_icon(host)
+    art = {'thumb': icon, 'icon': icon}
+    if meta.get('poster'):
+        art['poster'] = meta['poster']
+    if meta.get('fanart'):
+        art['fanart'] = meta['fanart']
+    item.setArt(art)
+    item.setProperty('IsPlayable', 'true')
+    return item
+
+
+# --- lejátszás utáni jelentés ----------------------------------------------------------------------------------
+
+_AUDIO_NAMES = {'hun': 'magyar', 'hu': 'magyar', 'eng': 'angol', 'en': 'angol', 'ger': 'német', 'deu': 'német',
+                'de': 'német', 'fre': 'francia', 'fra': 'francia', 'fr': 'francia', 'spa': 'spanyol', 'es': 'spanyol',
+                'rus': 'orosz', 'ru': 'orosz', 'ita': 'olasz', 'it': 'olasz', 'und': 'ismeretlen', '': 'ismeretlen'}
+
+
+def classify_width(width):
+    if width >= 3000:
+        return '4K'
+    if width >= 1800:
+        return '1080p'
+    if width >= 1200:
+        return '720p'
+    if width >= 640:
+        return 'SD'
+    return 'kis felbontás'
+
+
+def _label_min_width(quality):
+    q = str(quality or '').upper()
+    if '2160' in q or '4K' in q:
+        return 3000
+    if '1080' in q:
+        return 1800
+    if '720' in q:
+        return 1200
+    return 0
+
+
+_PENDING_REPORT = None
+
+
+def stream_report(source, wait=25.0):
+    """A lejátszó valós adatai (felbontás, hangsávok) a forrásoldal címkéje mellé.
+    A felbontás pixelből ered; a hangsáv nyelve csak akkor, ha a host megadja."""
+    try:
+        player = xbmc.Player()
+        monitor = xbmc.Monitor()
+        deadline = time.time() + wait
+        width = height = 0
+        while time.time() < deadline and not monitor.abortRequested():
+            if player.isPlayingVideo():
+                try:
+                    width = int(xbmc.getInfoLabel('Player.Process(videowidth)') or 0)
+                    height = int(xbmc.getInfoLabel('Player.Process(videoheight)') or 0)
+                except ValueError:
+                    width = height = 0
+                if width and height:
+                    break
+            xbmc.sleep(500)
+        if not (width and height):
+            return
+        xbmc.sleep(1500)                      # a hangsávok betöltődésére
+        audio = []
+        try:
+            audio = [_AUDIO_NAMES.get(str(code).lower(), str(code)) for code in player.getAvailableAudioStreams()]
+        except Exception:  # noqa: BLE001
+            pass
+        subs = 0
+        try:
+            subs = len(player.getAvailableSubtitleStreams())
+        except Exception:  # noqa: BLE001
+            pass
+        actual = classify_width(width)
+        parts = ['valós kép: %dx%d (%s)' % (width, height, actual)]
+        label = _plain(source.get('quality'))
+        if label and label.upper() != 'N/A':
+            note = 'oldal szerint: %s' % label
+            if 0 < _label_min_width(label) > width:
+                note += ', de kisebb'
+            parts.append(note)
+        if audio:
+            parts.append('hang: %s' % ', '.join(dict.fromkeys(audio)))
+        if subs:
+            parts.append('%d felirat' % subs)
+        xbmcgui.Dialog().notification('A lejátszott stream', '  ·  '.join(parts), xbmcgui.NOTIFICATION_INFO, 7000, False)
+    except Exception as exc:  # noqa: BLE001
+        xbmc.log('%s stream report failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+
+
+def playing_notice(host, adapter_name, source, subtitles=None):
+    """A short toast naming the host that really plays (the progress window closes at once),
+    then the real picture/audio data of the stream."""
+    parts = [_plain(host) or 'ismeretlen host']
+    provider = _plain(adapter_name)
+    if provider:
+        parts.append(provider)
+    quality = _plain(source.get('quality'))
+    if quality and quality.upper() != 'N/A':
+        parts.append(quality)
+    if subtitles:
+        parts.append('%d felirat' % len(subtitles))
+    try:
+        xbmcgui.Dialog().notification('Lejátszás indul', '  ·  '.join(parts), xbmcgui.NOTIFICATION_INFO, 5000, False)
+    except Exception:  # noqa: BLE001
+        pass
+    record_host_result(host, True)
+    global _PENDING_REPORT
+    _PENDING_REPORT = source
+
+
+def run_pending_report():
+    """A folyamatablak bezárása után fut: a lejátszott stream valós adatainak jelentése."""
+    global _PENDING_REPORT
+    source, _PENDING_REPORT = _PENDING_REPORT, None
+    if source is not None:
+        stream_report(source)
 
 
 def play_sources(token, start_index):
@@ -634,7 +1090,7 @@ def play_sources(token, start_index):
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         return
 
-    progress = xbmcgui.DialogProgress()
+    progress = PausableProgress()
     progress.create('Forrás ellenőrzése - %s' % title, 'Lejátszható host keresése indul...')
     remaining = len(sources) - start_index
     cancelled = False
@@ -712,16 +1168,26 @@ def play_sources(token, start_index):
                 source_url, source.get('adapter_id', '')
             )
             stream = ''
+            subtitles = []
             if source_url and source.get('direct_stream') and source_url.startswith(('http://', 'https://')):
                 stream = source_url
             elif source_url and (zidervisionurlresolver or resolveurl):
                 # every resolver gets its chance: a stream one of them returns may still be refused (403)
                 soft_stream = ''
-                for resolver_name in ('zidervision', 'resolveurl'):
+                soft_subtitles = []
+                for resolver_name in ('subtitles', 'zidervision', 'resolveurl'):
                     candidate = ''
+                    candidate_subtitles = []
                     try:
                         if resolver_name == 'zidervision' and zidervisionurlresolver:
                             candidate = resolved_stream_url(run_limited(lambda: zidervisionurlresolver.resolve(source_url), progress))
+                        elif resolver_name == 'subtitles' and resolveurl:
+                            # a host that publishes subtitle tracks (Voe): the plain resolve() would drop them;
+                            # (the same stream the plain resolve gives, plus the tracks when the host has any)
+                            sub_stream, sub_tracks = run_limited(lambda: resolve_with_subtitles(source_url), progress)
+                            if sub_stream:
+                                candidate = sub_stream
+                                candidate_subtitles = sub_tracks
                         elif resolver_name == 'resolveurl' and resolveurl:
                             media = resolveurl.HostedMediaFile(source_url)
                             try:    # ResolveURL's own link test dies on slow CDNs (17 s timeout) although the stream plays
@@ -751,12 +1217,15 @@ def play_sources(token, start_index):
                         usable = False
                     if usable is True:
                         stream = candidate_with_headers
+                        subtitles = candidate_subtitles
                         break
                     if usable == 'refused' and not soft_stream:
                         soft_stream = candidate_with_headers  # a 403 to our probe is not proof
+                        soft_subtitles = candidate_subtitles
                     xbmc.log('%s %s stream not usable at row %d (%s / %s); trying next resolver' % (ADDON_ID, resolver_name, index + 1, adapter_name, host), xbmc.LOGINFO)
                 if not stream and soft_stream:
                     stream = soft_stream
+                    subtitles = soft_subtitles
                     xbmc.log('%s row %d (%s / %s): every probe was refused, handing the stream to the player anyway' % (ADDON_ID, index + 1, adapter_name, host), xbmc.LOGINFO)
             elif source_url and source.get('allow_raw_source') and source_url.startswith(('http://', 'https://')):
                 # FilmDepo's supplied addon also passes the player URL through unchanged
@@ -787,11 +1256,17 @@ def play_sources(token, start_index):
                         video_info.setdefault('title', title)
                         video_info.setdefault('mediatype', 'movie')
                     set_video_info(item, video_info)
+                    if subtitles:
+                        item.setSubtitles(subtitles)
+                        xbmc.log('%s %d subtitle track(s) passed to the player' % (ADDON_ID, len(subtitles)), xbmc.LOGINFO)
                     xbmcplugin.setResolvedUrl(HANDLE, True, item)
+                    playing_notice(host, adapter_name, source, subtitles)
                     return
                 xbmc.log('%s resolved stream unavailable at row %d (%s / %s); continuing' % (ADDON_ID, index + 1, adapter_name, host), xbmc.LOGINFO)
+                record_host_result(host, False)
             if source_url:
                 xbmc.log('%s direct source unavailable at row %d (%s / %s); continuing' % (ADDON_ID, index + 1, adapter_name, host), xbmc.LOGINFO)
+                record_host_result(host, False)
                 if source.get('parent_resolve_only') and (source.get('direct_stream') or source.get('allow_raw_source') or zidervisionurlresolver or resolveurl):
                     continue
                 if zidervisionurlresolver or resolveurl:
@@ -820,6 +1295,7 @@ def play_sources(token, start_index):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
     finally:
         progress.close()
+        run_pending_report()
 
 
 RESOLVE_TIMEOUT = 25   # seconds a single host may block (embed fetch / resolver) before the next row is tried
@@ -879,6 +1355,9 @@ def _split_source_referer(source_url, adapter_id):
     return target, referer
 
 
+_IMAGE_EXT = ('.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp')
+
+
 def stream_is_available(url):
     """Lightweight availability check so a dead resolved link is skipped before playback."""
     target = url
@@ -889,10 +1368,14 @@ def stream_is_available(url):
             if values:
                 headers[key] = values[-1]
         headers['Range'] = 'bytes=0-0'
+    if target.split('?', 1)[0].lower().endswith(_IMAGE_EXT):
+        return False        # a logo/poster is not a video (e.g. a resolver that picked the wrong file)
     request = Request(target, headers=headers)
     try:
         with urlopen(request, timeout=5) as response:
             content_type = response.headers.get('Content-Type', '').lower()
+            if content_type.startswith('image/'):
+                return False
             if response.getcode() >= 400 or 'text/html' in content_type:
                 return False
             response.read(1)

@@ -162,3 +162,7 @@ msgstr "Comma-separated domains; these hosts and subdomains will be hidden and s
 msgctxt "#30130"
 msgid "Maximum cache size (MB)"
 msgstr "Maximum cache size (MB)"
+
+msgctxt "#30141"
+msgid "Visual full-screen host search window"
+msgstr "Visual full-screen host search window"

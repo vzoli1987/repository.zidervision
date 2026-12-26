@@ -57,6 +57,9 @@ def get(url, headers=None, timeout=15, allowed_redirect_hosts=None):
                 body = response.read().decode('utf-8', 'replace')
                 final_url = response.geturl()
     except (HTTPError, URLError, TimeoutError, OSError) as exc:
+        headers = getattr(exc, 'headers', None)
+        if headers is not None and str(headers.get('cf-mitigated', '')).lower() == 'challenge':
+            raise SourceUnavailable('Cloudflare verification returned (HTTP %s); not bypassed' % getattr(exc, 'code', ''))
         raise SourceUnavailable(str(exc))
     if any(marker.lower() in body.lower() for marker in CHALLENGE_MARKERS):
         raise SourceUnavailable('Cloudflare verification returned; not bypassed')

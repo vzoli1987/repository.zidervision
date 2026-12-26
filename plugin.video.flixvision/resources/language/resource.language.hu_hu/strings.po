@@ -162,3 +162,7 @@ msgstr "Vesszővel elválasztott domainek; ezek a hostok és aldomainjeik nem je
 msgctxt "#30130"
 msgid "Maximum cache size (MB)"
 msgstr "Gyorsítótár legnagyobb mérete (MB)"
+
+msgctxt "#30141"
+msgid "Visual full-screen host search window"
+msgstr "Látványos, teljes képernyős hostkereső ablak"

@@ -10,9 +10,11 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
+import datetime
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from resources.lib.icons import icon_art
 from resources.lib.perf import timed
 from resources.lib.scraper import (Scraper, ScrapeError, split_year, PROVIDERS, PROVIDER_BY_SLUG,
                                    VOD_PAGE, guess_series, clean_channel, PEOPLE_ROLES, BIRTHDAYS_PAGE)
@@ -155,9 +157,13 @@ def decorate(item, title, thumb='', plot='', year=None, meta=None, mediatype=Non
         item.setArt(art)
 
 
-def add_folder(label, url, thumb='', plot='', year=None, meta=None, title=None):
+def add_folder(label, url, thumb='', plot='', year=None, meta=None, title=None, icon=''):
     item = xbmcgui.ListItem(label=label)
     decorate(item, title or label, thumb, plot, year, meta)
+    if icon:     # menu entries (not films): a coloured tile instead of Kodi's plain folder
+        art = icon_art(icon)
+        if art:
+            item.setArt(art)
     xbmcplugin.addDirectoryItem(HANDLE, url, item, True)
 
 
@@ -168,7 +174,7 @@ def add_playable(label, url, thumb='', plot='', year=None, meta=None, title=None
     xbmcplugin.addDirectoryItem(HANDLE, url, item, False)
 
 
-def load_metas(urls, everything=False):
+def load_metas(urls, everything=False, floor=0):
     """{url: meta} for a page of items, fetched in parallel (cached for a week)."""
     if not urls or not ADDON.getSettingBool('fetch_meta'):
         return {}
@@ -186,6 +192,8 @@ def load_metas(urls, everything=False):
         limit = 10
     if everything:      # film/sorozat szétválasztáshoz minden elem adatlapja kell (egy hétig gyorsítótárban)
         limit = max(limit, 60)
+    if floor and limit > 0:
+        limit = max(limit, floor)       # pl. a TV műsor egy oldala: mindegyik sor kapjon borítót és leírást
     if limit <= 0:
         return {}
     with timed('load_metas (%d items)' % min(limit, len(urls))):
@@ -339,10 +347,10 @@ def kind_from_url(url, kind):
     return kind
 
 
-def list_items(url, kind, prov='', only=''):
+def list_items(url, kind, prov='', only='', scraper=None, referer=None):
     kind = kind_from_url(url, kind)
-    scraper = make_scraper()
-    items, next_url = scraper.list_page(url)
+    scraper = scraper or make_scraper()
+    items, next_url = scraper.list_page(url, referer=referer, force=bool(referer))
     if not items:
         notify(tr(30009))
     by_slug = {}
@@ -407,22 +415,103 @@ def film(url, title='', year='', prov='', fallback=None):
 
 def tv_days():
     for label, value in make_scraper().tv_days():
-        add_folder(label, build_url(action='tv', date=value, page=1))
+        add_folder(label, build_url(action='tv_filters', date=value), icon='calendar')
     end_dir('files', cache=False)
+
+
+TV_RATINGS = (60, 70, 80)
+
+# Sportközvetítések: a Mafab filmként tartja nyilván őket, de nincs hozzájuk film- vagy sorozatforrás.
+SPORT_CHANNEL_RE = re.compile(r'sport|eurosport|arena\s*4|sp[ií]ler|match\s*4|extreme|fight|golf|\bf1\b|racing', re.I)
+SPORT_TITLE_RE = re.compile(
+    r'\b(?:eb|vb|olimpia\w*|bajnoks[aá]g\w*|bajnokok\s+lig\w*|nb\s*[i1]+|liga|kupa|nba|nfl|nhl|mlb|ufc|formula[\s-]?1|f1|'
+    r'motogp|tenisz|labdar[uú]g\w*|k[eé]zilabda|kos[aá]rlabda|j[eé]gkorong|mérk[őo]z[eé]s\w*|merk[oő]z[eé]s\w*|'
+    r'wimbledon|roland\s+garros|tour\s+de\s+france|premier\s+league|la\s+liga|serie\s+a)\b', re.I)
+
+
+# Dokumentumcsatornák: a műsoraikhoz nincs film- vagy sorozatforrás.
+DOC_CHANNEL_RE = re.compile(
+    r'viasat\s*(?:history|explore|nature)|discovery|nat(?:ional)?\.?\s*geo\w*|animal\s*planet|\bhistory\b|spektrum|'
+    r'docubox|da\s*vinci|love\s*nature|bbc\s*earth|travel\s*channel|crime\s*\+?\s*investigation', re.I)
+
+
+def is_skippable_row(row):
+    """Sport vagy dokumentum: a TV műsorból kimarad (nincs hozzá film-/sorozatforrás)."""
+    if is_sport_row(row):
+        return True
+    channel = clean_channel(row.get('channel') or '')
+    return bool(channel and DOC_CHANNEL_RE.search(channel))
+
+
+def is_sport_row(row):
+    """Sportcsatorna vagy egyértelműen sportcímű sor (pl. „Úszó Eb 2026” az M4 Sporton)."""
+    channel = clean_channel(row.get('channel') or '')
+    if channel and SPORT_CHANNEL_RE.search(channel):
+        return True
+    title = row.get('title') or ''
+    return bool(SPORT_TITLE_RE.search(title))
+
+
+def tv_filters(date):
+    """Egy nap műsora szűrőkkel: minden / film / sorozat / új (idei) film / értékelés szerint / keresés."""
+    def entry(label, **extra):
+        add_folder(label, build_url(action='tv', date=date, page=1, **extra), title=label,
+                   icon='top' if extra.get('mode', '').startswith(('new', 'rating')) else 'tv')
+    entry('Minden műsor')
+    entry('Csak filmek', mode='film')
+    entry('Csak sorozatok', mode='series')
+    entry('Új (idei) filmek', mode='new')
+    for rating in TV_RATINGS:
+        entry('Filmek, legalább %d%% értékeléssel' % rating, mode='rating%d' % rating)
+    add_folder('Keresés a műsorban...', build_url(action='tv_search', date=date), title='Keresés a műsorban',
+               icon='search')
+    end_dir('files', cache=False)
+
+
+def tv_search(date):
+    text = xbmcgui.Dialog().input('Keresés a napi műsorban', type=xbmcgui.INPUT_ALPHANUM)
+    if not text:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
+    tv(date, 1, text=text)
+
+
+def tv_overrides(mode='', text=''):
+    """A Mafab TV-űrlap felülírt mezői a kiválasztott szűrőhöz (a többi az oldal alapértéke)."""
+    over = {}
+    this_year = datetime.date.today().year
+    if mode == 'film':
+        over.update(type_movies=1, type_series=0, type_other=0)
+    elif mode == 'series':
+        over.update(type_movies=0, type_series=1, type_other=0)
+    elif mode == 'new':
+        over.update(type_movies=1, type_series=0, type_other=0, years_range='%d,%d' % (this_year - 1, this_year + 1))
+    elif mode.startswith('rating') and mode[6:].isdigit():
+        over.update(type_movies=1, type_series=0, type_other=0, rating_range='%d,100' % int(mode[6:]))
+    if text:
+        over['fulltext'] = text
+    return over
 
 
 FILM_TAG = '[COLOR FF77D8E8][B]FILM[/B][/COLOR]'
 
 
-def tv(date, page):
-    """Slim TV schedule: time, channel, title (year) and a FILM / SOROZAT tag; no per-row detail fetching."""
+def tv(date, page, mode='', text=''):
+    """TV műsor: idő, csatorna, cím (év), FILM / SOROZAT címke; a mode/text a szűrő (lásd tv_filters)."""
     page = int(page or 1)
     scraper = make_scraper()
-    rows, pages = scraper.tv_program(date, page)
+    overrides = tv_overrides(mode, text)
+    rows, pages = scraper.tv_program(date, page, **overrides) if overrides else scraper.tv_program(date, page)
+    rows = [r for r in rows if not is_skippable_row(r)]
+    if mode == 'new':       # az évszám-szűrő a helyi oldalon is érvényes (ha a szerver figyelmen kívül hagyná)
+        this_year = datetime.date.today().year
+        rows = [r for r in rows if str(r.get('year') or '')[:4].isdigit()
+                and this_year - 1 <= int(str(r['year'])[:4]) <= this_year + 1]
     if not rows:
         notify(tr(30009))
     series_known = scraper.series_index()
     sure = []
+    metas = load_metas([r['url'] for r in rows], floor=25)      # borító + műsorinfó (adatlapról, egy hétig gyorsítótárban)
     for r in rows:
         channel = clean_channel(r['channel'])           # never show the time twice
         if r.get('is_series') is not None:              # the site's own film/series filter decided
@@ -436,19 +525,23 @@ def tv(date, page):
                                      '[COLOR FF72D5C9]%s[/COLOR]' % channel if channel else '',
                                      with_year(r['title'], year),
                                      SERIES_TAG if series else FILM_TAG) if x)
-        add_folder(label, build_url(action='film', url=r['url'], title=r['title'], year=year),
-                   r['thumb'], year=year or None, meta={'is_series': series}, title=r['title'])
+        meta = merge_meta(r, metas.get(r['url']))
+        meta['is_series'] = series
+        add_folder(label, build_url(action='film', url=r['url'], title=r['title'], year=year or meta.get('year') or ''),
+                   r['thumb'], year=year or meta.get('year') or None, meta=meta, title=r['title'])
     if sure:
         scraper.series_index_add(sure)
     if page < pages:
-        add_folder('[B]%s >>[/B]' % tr(30002), build_url(action='tv', date=date, page=page + 1))
+        add_folder('[B]%s >>[/B]' % tr(30002), build_url(action='tv', date=date, page=page + 1, mode=mode, text=text),
+               icon='next')
     end_dir('movies', cache=False)
 
 
 def people_menu():
     for genre, label in PEOPLE_ROLES:
-        add_folder(label, build_url(action='people', genre=genre, page=1), title=label)
-    add_folder('Születésnapok', build_url(action='people', url=BIRTHDAYS_PAGE, page=1), title='Születésnapok')
+        add_folder(label, build_url(action='people', genre=genre, page=1), title=label, icon='people')
+    add_folder('Születésnapok', build_url(action='people', url=BIRTHDAYS_PAGE, page=1), title='Születésnapok',
+               icon='calendar')
     end_dir('files')
 
 
@@ -562,7 +655,8 @@ def filter_search(kind=''):
         elif pick == 9:
             try:
                 with timed('filter request'):
-                    url, count = filters.results_url(state)
+                    scraper = make_scraper()
+                    url, count = filters.results_url(state, session=scraper.session, log=lambda m: log(m, xbmc.LOGINFO))
             except Exception as exc:  # noqa: BLE001
                 log('filter search failed: %s' % exc, xbmc.LOGWARNING)
                 notify('Mafab-szűrési hiba: %s' % str(exc)[:110], xbmcgui.NOTIFICATION_WARNING)
@@ -570,7 +664,14 @@ def filter_search(kind=''):
             if count == 0:
                 notify(tr(30009))
                 continue
-            list_items(url, filters.result_kind(state))      # közvetlenül, nem Container.Update-tel
+            # ugyanazzal a munkamenettel (sütik) és a szűrőoldalról érkezve, mint a böngésző; közvetlenül, nem Container.Update-tel
+            try:
+                list_items(url, filters.result_kind(state), scraper=scraper, referer=filters.ENDPOINT + '/')
+            except ScrapeError as exc:
+                log('filter result list failed: %s' % exc, xbmc.LOGWARNING)
+                notify('A Mafab védelme (Cloudflare ellenőrzés) most nem engedi a szűrt listát. Próbáld a Műfajok vagy a Keresés menüt.',
+                       xbmcgui.NOTIFICATION_WARNING)
+                continue       # marad a szűrő menüje, nem dob ki a mappából
             return
 
 
@@ -709,7 +810,11 @@ def _route(params, action):
     elif action == 'tv_days':
         tv_days()
     elif action == 'tv':
-        tv(params.get('date'), params.get('page'))
+        tv(params.get('date'), params.get('page'), params.get('mode', ''), params.get('text', ''))
+    elif action == 'tv_filters':
+        tv_filters(params.get('date'))
+    elif action == 'tv_search':
+        tv_search(params.get('date'))
     elif action == 'search':
         search()
     elif action == 'results':

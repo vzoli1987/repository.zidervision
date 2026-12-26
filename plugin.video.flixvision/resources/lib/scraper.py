@@ -23,23 +23,17 @@ from .perf import timed
 BASE = 'https://www.mafab.hu/'
 
 HEADERS = {
-    'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-                   '(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'),
+    # Nem adjuk ki magunkat böngészőnek: a Python TLS-ujjlenyomata nem Chrome-é, az eltérést a Cloudflare kihívással jutalmazza
+    'User-Agent': 'Mozilla/5.0 (Kodi; plugin.video.flixvision) AppleWebKit/537.36',
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'hu-HU,hu;q=0.9,en;q=0.5',
 }
 # Böngészőhöz hasonló teljes fejléc a 403 (WAF) utáni újrapróbához
 RETRY_HEADERS = {
     'Referer': 'https://www.mafab.hu/',
-    'Upgrade-Insecure-Requests': '1',
-    'Sec-Fetch-Dest': 'document',
-    'Sec-Fetch-Mode': 'navigate',
-    'Sec-Fetch-Site': 'same-origin',
-    'Sec-Fetch-User': '?1',
-    'Cache-Control': 'max-age=0',
 }
 BLOCK_CODES = (403, 429)
-BLOCK_MEMORY = 600      # ennyi másodpercig nem kérjük újra az elutasított oldalt
+BLOCK_MEMORY = 180      # ennyi másodpercig nem kérjük újra az elutasított oldalt
 
 # Main-menu labels looked up on the home page: (label, kind)
 # kind "video"  -> items are played directly
@@ -273,19 +267,25 @@ class Scraper(object):
     def _html_key(self, url):
         return 'html:' + hashlib.md5(url.encode('utf-8')).hexdigest()
 
-    def get_html(self, url):
+    def get_html(self, url, referer=None, force=False):
+        """referer: a lekérést a böngészőhöz hasonlóan az adott oldalról „kattintottuk”; force: a felhasználó
+        által indított újrapróbálkozás, a korábbi elutasítás emlékét nem vesszük figyelembe."""
         key = self._html_key(url)
         if self.db is not None and self.ttl > 0:
             cached = self.db.get_text(key, self.ttl)
             if cached is not None:
                 return cached
         blocked_key = 'blocked:' + key
-        if self.db is not None and self.db.get_json(blocked_key, BLOCK_MEMORY) is not None:
+        if not force and self.db is not None and self.db.get_json(blocked_key, BLOCK_MEMORY) is not None:
             raise ScrapeError('403 Client Error: Forbidden for url: %s (korábban elutasítva)' % url)
         self.log('GET %s' % url)
         try:
             with timed('mafab GET %s' % url[:80]):
-                resp = self.session.get(url, timeout=20)
+                if referer:
+                    resp = self.session.get(url, timeout=20, headers=dict(
+                        RETRY_HEADERS, Referer=referer))
+                else:
+                    resp = self.session.get(url, timeout=20)
             if resp.status_code in BLOCK_CODES:
                 resp = self._retry_blocked(url, resp)
             resp.raise_for_status()
@@ -326,10 +326,10 @@ class Scraper(object):
         self.log('retry HTTP %s %s' % (second.status_code, url))
         return second
 
-    def get_soup(self, url):
+    def get_soup(self, url, referer=None, force=False):
         soup = self._soups.get(url)
         if soup is None:
-            soup = self._soups[url] = make_soup(self.get_html(url))
+            soup = self._soups[url] = make_soup(self.get_html(url, referer=referer, force=force))
         return soup
 
     # -------------------------------------------------------------- menu --
@@ -679,8 +679,8 @@ class Scraper(object):
                 return '%s%d%s%s' % (match.group(1), int(match.group(2)) + 1, match.group(3), match.group(4) or '')
         return None
 
-    def list_page(self, url, exclude_sidebar=False):
-        soup = self._last_soup = self.get_soup(url)
+    def list_page(self, url, exclude_sidebar=False, referer=None, force=False):
+        soup = self._last_soup = self.get_soup(url, referer=referer, force=force)
         return self.parse_items(soup, url, exclude_sidebar), self.find_next(soup, url)
 
     def home_items(self):
@@ -943,10 +943,17 @@ class Scraper(object):
             self.db.set_json(key, sorted(urls))
         return urls
 
-    def tv_program(self, date=None, page=1):
+    def tv_program(self, date=None, page=1, **overrides):
         """One page of the schedule. Each row gets 'is_series' True/False when the site's own
-        series filter could be asked, else None. Returns (rows, total_pages)."""
-        rows, pages = self._tv_post(date, page)
+        series filter could be asked, else None. Returns (rows, total_pages).
+        overrides: a Mafab TV-űrlap mezői (type_movies/type_series/type_other, rating_range, years_range, fulltext)."""
+        rows, pages = self._tv_post(date, page, **overrides)
+        movies_only = str(overrides.get('type_series', '1')) == '0' and str(overrides.get('type_movies', '1')) != '0'
+        series_only = str(overrides.get('type_movies', '1')) == '0' and str(overrides.get('type_series', '1')) != '0'
+        if movies_only or series_only:
+            for row in rows:
+                row['is_series'] = series_only
+            return rows, pages
         try:
             series = self.tv_series_urls(date)
         except ScrapeError as exc:

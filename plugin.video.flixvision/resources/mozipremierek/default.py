@@ -84,6 +84,50 @@ class BackgroundProgress:
         self.dialog.close()
 
 
+class ModalProgress:
+    """Centred progress window with a Mégse button (host search and playback), like the FLiX adapters' one.
+    It closes itself while a question dialog is shown (see hosts.paused)."""
+    def __init__(self, heading, message='', title='', year=''):
+        from resources.lib import hosts
+        from resources.lib.visual import make_search_progress
+        self.heading = heading
+        hosts.wait_progress_window_closed()
+        self.dialog = make_search_progress(heading, message or ' ', title=title, year=year,
+                                           fallback=hosts.PausableProgress)
+        try:
+            self.monitor = xbmc.Monitor()
+        except Exception:
+            self.monitor = None
+
+    def __getattr__(self, name):
+        # a látványos ablak strukturált hívásai (a régi ablaknak nincsenek: AttributeError -> getattr default)
+        if name in ('set_state', 'set_adapters', 'adapter_mark'):
+            return getattr(self.__dict__['dialog'], name)
+        raise AttributeError(name)
+
+    def update(self, percent, message='', heading=None):
+        percent = max(0, min(100, int(percent)))
+        # Kodi 21's Python DialogProgress.update takes the percent and one (multi-line, coloured) message
+        self.dialog.update(percent, str(message or ' '))
+
+    def suspend(self):
+        self.dialog.suspend()
+
+    def resume(self):
+        self.dialog.resume()
+
+    def iscanceled(self):
+        try:
+            if self.monitor and self.monitor.abortRequested():
+                return True
+            return bool(self.dialog.iscanceled())
+        except Exception:
+            return False
+
+    def close(self):
+        self.dialog.close()
+
+
 def highest_srcset_url(srcset):
     """Choose the largest candidate from a standard image srcset attribute."""
     candidates = []
@@ -1078,15 +1122,33 @@ def filter_source_records(sources):
 
 
 def update_source_progress(progress, percent, page_name, completed, total, counts, phase):
+    """Three short lines (phase / current / counters) so nothing is pushed out of the centred window."""
     percent = max(0, min(100, int(percent)))
-    message = (
-        '%s %d%% · %s (%d/%d) · 4K %d | 1080p %d | 720p %d | HD %d | SD %d | DVD %d | CAM %d | Össz %d'
+    structured = getattr(progress, 'set_state', None)
+    if callable(structured):
+        try:
+            structured(percent, re.sub(r'\s+', ' ', str(page_name or '')).strip()[:96], completed, total, counts, phase)
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    frames = ('[>   ]', '[=>  ]', '[==> ]', '[===>]')
+    frame = frames[(int(completed) + percent) % len(frames)]
+    current = re.sub(r'\s+', ' ', str(page_name or '')).strip()
+    if len(current) > 78:
+        current = current[:75].rstrip(' ,·') + '...'
+    line1 = '[COLOR FFBCA8E8]%s[/COLOR]  [COLOR FF72D5C9]%s[/COLOR]  [COLOR FFFF9E64]%d%%[/COLOR]  [COLOR FF72D5C9]%d/%d[/COLOR]' % (
+        phase, frame, percent, max(0, int(completed)), max(1, int(total))
+    )
+    line2 = '[COLOR FFD9B15F]%s[/COLOR]' % current
+    line3 = (
+        '[COLOR FFBCA8E8]4K %d[/COLOR] | [COLOR FF72D5C9]1080p %d[/COLOR] | [COLOR FF77B5FF]720p %d[/COLOR] | '
+        '[COLOR FF66CC88]HD %d[/COLOR] | [COLOR FFA7B0BA]SD %d[/COLOR] | [COLOR FFFFB86C]DVD %d[/COLOR] | '
+        '[COLOR FFFF7777]CAM %d[/COLOR]  [COLOR FFE6ECF2]Össz: [COLOR FFFF9E64]%d[/COLOR][/COLOR]'
     ) % (
-        phase, percent, page_name, max(0, int(completed)), max(1, int(total)),
         counts['4K'], counts['1080p'], counts['720p'], counts['HD'],
         counts['SD'], counts['DVD'], counts['CAM'], counts['Összesen']
     )
-    progress.update(percent, message)
+    progress.update(percent, '\n'.join((line1, line2, line3)))
 
 
 def pending_activity(futures, remaining, adapter_index):
@@ -1178,9 +1240,15 @@ def add_adapter_hosts(title, path, requested_year=''):
     records = []
     errors = []
     counts = quality_counts()
-    progress = BackgroundProgress('Mozipremierek.hu · HOSTKERESÉS', 'Forrásoldalak előkészítése...')
+    progress = ModalProgress('HOSTKERESÉS  |  %s' % title, 'Forrásoldalak előkészítése...',
+                             title=title, year=requested_year)
     cancelled = False
     total_adapters = len(ADAPTERS)
+    from resources.lib.hosts import adapters_init, adapter_mark
+    adapters_init(progress, [adapter.name for adapter in ADAPTERS])
+    for adapter in ADAPTERS:
+        adapter_mark(progress, adapter.name, 'busy')
+    found_counts = {}
     try:
         # Adapter searches are network-I/O bound. Run a small bounded pool and
         # consume completions on this Kodi/plugin thread so progress UI stays safe.
@@ -1188,7 +1256,11 @@ def add_adapter_hosts(title, path, requested_year=''):
             futures = {}
             for adapter in ADAPTERS:
                 started_at = time.monotonic()
-                futures[executor.submit(adapter.search, title)] = (adapter, started_at)
+                contextual = getattr(adapter, 'search_with_meta', None)
+                if callable(contextual):
+                    futures[executor.submit(contextual, title, {'year': requested_year})] = (adapter, started_at)
+                else:
+                    futures[executor.submit(adapter.search, title)] = (adapter, started_at)
             completed = 0
             remaining = set(futures)
             while remaining:
@@ -1222,6 +1294,14 @@ def add_adapter_hosts(title, path, requested_year=''):
                         adapter_error = str(exc)
                         errors.append('%s: %s' % (adapter.name, exc))
                         xbmc.log('%s adapter search failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+                    if adapter_error:
+                        adapter_mark(progress, adapter.name, 'error')
+                    else:
+                        found_counts[adapter.name] = len(found)
+                        if found:
+                            adapter_mark(progress, adapter.name, 'wait', None, 'találat: %d film' % len(found))
+                        else:
+                            adapter_mark(progress, adapter.name, 'none')
                     completed += 1
                     status = ('Hiba: %s — %s' % (adapter.name, adapter_error[:100])) if adapter_error else \
                         ('Kész: %s · %d találat' % (adapter.name, len(found)))
@@ -1254,18 +1334,30 @@ def add_adapter_hosts(title, path, requested_year=''):
         candidates = [group for _, group in ranked[:6]]
         if len(candidates) == 1:
             candidate_title = candidates[0].get('title', 'Ismeretlen cím')
-            if xbmcgui.Dialog().yesno(
-                'Nem pontos címegyezés', 'A forrás ezt találta: %s' % candidate_title,
-                'Ez a keresett film: %s?' % title
-            ):
+            from resources.lib.hosts import paused
+            with paused(progress):
+                same = xbmcgui.Dialog().yesno(
+                    'Nem pontos címegyezés', 'A forrás ezt találta: %s' % candidate_title,
+                    'Ez a keresett film: %s?' % title
+                )
+            if same:
                 matches = candidates
         elif candidates:
-            choice = xbmcgui.Dialog().select('Lehetséges címek', [g.get('title', 'Film') for g in candidates])
+            from resources.lib.hosts import paused
+            with paused(progress):
+                choice = xbmcgui.Dialog().select('Lehetséges címek', [g.get('title', 'Film') for g in candidates])
             if choice >= 0:
                 matches = [candidates[choice]]
 
     from resources.lib.hosts import confirm_extra_groups
-    matches = confirm_extra_groups(wanted, groups, matches, cancelled)
+    matches = confirm_extra_groups(wanted, groups, matches, cancelled, progress)
+    try:
+        for _g in matches:
+            for _m in _g.get('movies', []):
+                xbmc.log('%s match for "%s": group=%r adapter=%s title=%r year=%s url=%s' % (
+                    ADDON_ID, title, _g.get('title'), _m.get('adapter_id'), _m.get('title'), _m.get('year'), _m.get('url')), xbmc.LOGINFO)
+    except Exception:  # noqa: BLE001
+        pass
     sources = []
     if matches and not cancelled:
         group = dict(matches[0])
@@ -1283,6 +1375,13 @@ def add_adapter_hosts(title, path, requested_year=''):
         tasks = [(movie, by_id.get(movie.get('adapter_id'))) for movie in group.get('movies', [])]
         tasks = [(movie, adapter) for movie, adapter in tasks if adapter]
         seen = set()
+        task_names = {adapter.name for _, adapter in tasks}
+        for adapter in ADAPTERS:
+            if adapter.name in task_names:
+                adapter_mark(progress, adapter.name, 'busy', None, 'hostok olvasása...')
+            elif found_counts.get(adapter.name):
+                adapter_mark(progress, adapter.name, 'none', None, 'más című találat')
+        row_counts = {}
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(3, len(tasks)))) as executor:
                 futures = {
@@ -1331,10 +1430,15 @@ def add_adapter_hosts(title, path, requested_year=''):
                                     sources.append(source)
                                     accepted.append(source)
                             add_quality_counts(counts, accepted)
+                            row_counts[adapter.name] = row_counts.get(adapter.name, 0) + len(accepted)
+                            adapter_mark(progress, adapter.name, 'done' if row_counts[adapter.name] else 'none',
+                                         row_counts[adapter.name] or None,
+                                         'host' if row_counts[adapter.name] else 'nincs host')
                         except Exception as exc:
                             adapter_error = str(exc)
                             errors.append('%s: %s' % (adapter.name, exc))
                             xbmc.log('%s source listing failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+                            adapter_mark(progress, adapter.name, 'error')
                         completed += 1
                         status = ('Hiba: %s — %s' % (adapter.name, adapter_error[:100])) if adapter_error else \
                             ('Kész: %s · %d host' % (adapter.name, len(found)))
@@ -1347,6 +1451,12 @@ def add_adapter_hosts(title, path, requested_year=''):
         except Exception as exc:
             errors.append('Forráslista: %s' % exc)
             xbmc.log('%s progress/source error: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+    if sources and not cancelled:
+        try:
+            update_source_progress(progress, 100, 'kész: %d találat' % len(sources), 1, 1, counts, 'KÉSZ')
+            time.sleep(0.8)      # a pillanat, amíg a végső darabszám látszik
+        except Exception:  # noqa: BLE001
+            pass
     progress.close()
 
     if not cancelled:
@@ -1379,19 +1489,10 @@ def render_host_rows(title, sources, cancelled=False, errors=None):
         from resources.lib.hosts import autoplay_single
         autoplay_single(plugin_url('play_sources', token=token, index=0))
         return
+    from resources.lib.hosts import build_host_item, _stats_load
+    stats = _stats_load()
     for index, source in enumerate(sources):
-        host = re.sub(r'\[/?COLOR[^\]]*\]', '', str(source.get('host', 'ismeretlen host')), flags=re.I)
-        provider = re.sub(r'\[/?COLOR[^\]]*\]', '', str(source.get('adapter_name', 'FORRÁS')), flags=re.I)
-        quality = re.sub(r'\[/?COLOR[^\]]*\]', '', str(source.get('quality', '') or 'N/A'), flags=re.I)
-        details = re.sub(r'\[/?COLOR[^\]]*\]', '', source_details_text(source), flags=re.I)
-        label = (
-            '[COLOR FFFD9B58]%s[/COLOR]  |  [COLOR FFE6ECF2]%s[/COLOR]  |  '
-            '[COLOR FFD9B15F]%s[/COLOR]'
-        ) % (quality, host, provider)
-        label += '  |  [COLOR FFBCA8E8]%s[/COLOR]' % (details or 'N/A')
-        item = xbmcgui.ListItem(label=label)
-        set_video_info(item, {'title': title, 'mediatype': 'movie'})
-        item.setProperty('IsPlayable', 'true')
+        item = build_host_item(source, title, {}, stats)
         xbmcplugin.addDirectoryItem(HANDLE, plugin_url('play_sources', token=token, index=index), item, False)
     if errors:
         error_text = '; '.join(
@@ -1421,7 +1522,8 @@ DEAD_VIDEO_MARKERS = (
     'this video is unavailable', 'this file is no longer available',
     'requested video is unavailable', 'no such video'
 )
-CLOUDFLARE_MARKERS = ('cf-chl-', 'just a moment...', 'checking your browser', 'attention required! | cloudflare', 'captcha')
+# Only genuine challenge-page markers: a bare 'captcha' appears in the scripts of normal player pages (e.g. Videa)
+CLOUDFLARE_MARKERS = ('cf-chl-', 'just a moment...', 'checking your browser', 'attention required! | cloudflare')
 
 
 def probe_source_page(url, timeout=4):
@@ -1522,12 +1624,24 @@ def is_unavailable_or_stalled_error(errors):
     return any(marker in text for marker in markers)
 
 
+STREAM_SUBTITLES = {}     # resolved stream url -> subtitle urls the host published (Voe, Videa ...)
+
+
 def _resolve_source_in_worker(source_url, result_queue):
     global BACKGROUND_WORKER_COUNT
     errors = []
     stream = ''
     try:
-        if zidervisionurlresolver:
+        if resolveurl:
+            try:
+                from resources.lib.hosts import resolve_with_subtitles
+                stream, tracks = resolve_with_subtitles(source_url)
+                if stream and tracks:
+                    STREAM_SUBTITLES[stream] = tracks
+            except Exception as exc:
+                stream = ''
+                errors.append('ResolveURL (felirat): %s' % exc)
+        if not stream and zidervisionurlresolver:
             try:
                 stream = resolved_stream_url(zidervisionurlresolver.resolve(source_url))
             except Exception as exc:
@@ -1614,7 +1728,7 @@ def play_sources(token, start_index):
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         return
 
-    progress = BackgroundProgress('Mozipremierek.hu · LEJÁTSZÁS', 'Lejátszható host keresése · %s' % title)
+    progress = BackgroundProgress('Forrás ellenőrzése - %s' % title, 'Lejátszható host keresése indul...')
     remaining = len(sources) - start_index
     cancelled = False
     try:
@@ -1759,9 +1873,23 @@ def play_sources(token, start_index):
                     item = xbmcgui.ListItem(label=title, path=stream)
                     item.setProperty('IsPlayable', 'true')
                     set_video_info(item, {'title': title, 'mediatype': 'movie'})
+                    tracks = STREAM_SUBTITLES.get(stream)
+                    if tracks:
+                        item.setSubtitles(tracks)
+                        xbmc.log('%s %d subtitle track(s) passed to the player' % (ADDON_ID, len(tracks)), xbmc.LOGINFO)
                     xbmcplugin.setResolvedUrl(HANDLE, True, item)
+                    try:
+                        from resources.lib.hosts import playing_notice
+                        playing_notice(host, adapter_name, source, tracks)
+                    except Exception:  # noqa: BLE001
+                        pass
                     return
                 xbmc.log('%s resolved stream unavailable at row %d (%s / %s); continuing' % (ADDON_ID, index + 1, adapter_name, host), xbmc.LOGINFO)
+                try:
+                    from resources.lib.hosts import record_host_result
+                    record_host_result(host, False)
+                except Exception:  # noqa: BLE001
+                    pass
                 progress.update(
                     percent,
                     '[COLOR FFE6ECF2]Host-próba:[/COLOR] [COLOR FFFF9E64]%d/%d[/COLOR]\n'
@@ -1797,6 +1925,14 @@ def play_sources(token, start_index):
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
     finally:
         progress.close()
+        try:
+            from resources.lib.hosts import run_pending_report
+            run_pending_report()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_IMAGE_EXT = ('.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp')
 
 
 def stream_is_available(url):
@@ -1809,10 +1945,14 @@ def stream_is_available(url):
             if values:
                 headers[key] = values[-1]
         headers['Range'] = 'bytes=0-8191'
+    if target.split('?', 1)[0].lower().endswith(_IMAGE_EXT):
+        return False        # a logo/poster is not a video (e.g. a resolver that picked the wrong file)
     request = Request(target, headers=headers)
     try:
         with urlopen(request, timeout=5) as response:
             content_type = response.headers.get('Content-Type', '').lower()
+            if content_type.startswith('image/'):
+                return False
             if response.getcode() >= 400:
                 return False
             sample = response.read(8192)

@@ -4,7 +4,9 @@ from __future__ import absolute_import
 
 from urllib.parse import urlencode, urljoin
 
-from .net import SourceUnavailable, post_json
+import requests
+
+from .net import CHALLENGE_MARKERS, SourceUnavailable, post_json
 
 BASE = 'https://www.mafab.hu/'
 ENDPOINT = BASE + 'filmek/filmek/1'
@@ -70,43 +72,84 @@ def form_data(state):
 
 
 def get_fallback_url(state):
-    """Build only the GET filters verified in Mafab's public listing links.
-
-    The current page exposes year bounds and one genre as ``yrf``, ``yrt`` and
-    ``genre``. Do not silently drop platform, rating, age, country, keyword,
-    multiple-genre, or mixed film/series selections when AJAX is unavailable.
-    """
+    """GET-szűrők, amelyeket a Mafab nyilvános listalinkjei is használnak (yrf, yrt, genre, type_movies,
+    type_series, kword). Ami ebből nem fejezhető ki (több műfaj, platform, értékelés, korhatár, ország),
+    azt nem hagyjuk el csendben: ilyenkor None."""
     genres = list(state.get('genres') or [])
     has_other_filter = bool(state.get('platforms')) or state.get('rating') not in (None, 'all') \
-        or state.get('age') not in (None, 'all') or state.get('country') or state.get('keyword')
+        or state.get('age') not in (None, 'all') or state.get('country')
     if has_other_filter or len(genres) > 1:
         return None
     movies, series = bool(state.get('movies')), bool(state.get('series'))
-    if movies == series:
+    if movies == series and not state.get('keyword'):
         return None
     year_from, year_to = state.get('year_from'), state.get('year_to')
-    if not (year_from or year_to or genres):
+    keyword = (state.get('keyword') or '').strip()
+    if not (year_from or year_to or genres or keyword):
         return None
-    section = 'sorozatok/sorozatok/1/' if series else 'filmek/filmek/1/'
+    section = 'sorozatok/sorozatok/1/' if (series and not movies) else 'filmek/filmek/1/'
     params = [('yrf', str(year_from or '')), ('yrt', str(year_to or ''))]
     if genres:
         params.append(('genre', str(genres[0])))
+    if keyword:
+        params.append(('type_movies', '1' if movies else '0'))
+        params.append(('type_series', '1' if series else '0'))
+        params.append(('kword', keyword))
     return BASE + section + '?' + urlencode(params)
 
 
-def results_url(state):
-    """POST the site's filter form; use only publicly verified GET filters on failure."""
+def _post_with_session(session, data, log=None):
+    """Ugyanazzal a munkamenettel (sütik, böngészőazonosító), mint a többi lekérés; előtte egyszer
+    megnyitjuk magát a szűrőoldalt, ahogy a böngésző is tenné. A védelmet nem kerüli meg."""
+    log = log or (lambda message: None)
+    if not getattr(session, '_flix_filter_warmed', False):
+        session._flix_filter_warmed = True
+        try:
+            session.get(ENDPOINT + '/', timeout=15, headers={
+                'Referer': BASE})
+        except requests.RequestException as exc:
+            log('filter warm-up failed: %s' % exc)
+    headers = {
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+        'Origin': BASE.rstrip('/'),
+        'Referer': ENDPOINT + '/',
+    }
     try:
-        answer, _ = post_json(
-            ENDPOINT,
-            form_data(state),
-            headers={
-                'User-Agent': ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-                               '(KHTML, like Gecko) Chrome/124.0 Safari/537.36'),
-                'Referer': ENDPOINT + '/',
-                'Origin': BASE.rstrip('/'),
-            },
-        )
+        resp = session.post(ENDPOINT, data=data, headers=headers, timeout=15)
+    except requests.RequestException as exc:
+        raise SourceUnavailable(str(exc))
+    if resp.status_code != 200:
+        head = (resp.text or '')[:100].replace('\n', ' ')
+        log('filter POST HTTP %s server=%s cf-ray=%s cf-mitigated=%s body=%r' % (
+            resp.status_code, resp.headers.get('server'), resp.headers.get('cf-ray'),
+            resp.headers.get('cf-mitigated'), head))
+        raise SourceUnavailable('HTTP %s' % resp.status_code)
+    body = resp.text or ''
+    if any(marker.lower() in body.lower() for marker in CHALLENGE_MARKERS):
+        raise SourceUnavailable('Verification returned; not bypassed')
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise SourceUnavailable('Invalid JSON response: %s' % exc)
+
+
+def results_url(state, session=None, log=None):
+    """A szűrőűrlap POST-ja; hiba esetén csak a nyilvánosan ellenőrzött GET-szűrők."""
+    try:
+        if session is not None:
+            answer = _post_with_session(session, form_data(state), log)
+        else:
+            answer, _ = post_json(
+                ENDPOINT,
+                form_data(state),
+                headers={
+                    'User-Agent': 'Mozilla/5.0 (Kodi; plugin.video.flixvision) AppleWebKit/537.36',
+                    'Referer': ENDPOINT + '/',
+                    'Origin': BASE.rstrip('/'),
+                },
+            )
     except SourceUnavailable:
         fallback = get_fallback_url(state)
         if fallback:
