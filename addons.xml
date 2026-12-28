@@ -253,7 +253,7 @@
             </assets>
         </extension>
     </addon>
-    <addon id="plugin.video.liveonsat" name="LiveOnSat.com" version="1.0.0" provider-name="ZiDERViSiON">
+    <addon id="plugin.video.liveonsat" name="LiveOnSat.com" version="1.0.1" provider-name="ZiDERViSiON">
         <requires>
             <import addon="xbmc.python" version="3.0.0" />
             <import addon="script.module.requests" version="2.25.1" />
@@ -270,7 +270,6 @@
             <platform>all</platform>
             <assets>
                 <icon>icon.png</icon>
-                <fanart>fanart.jpg</fanart>
             </assets>
         </extension>
     </addon>

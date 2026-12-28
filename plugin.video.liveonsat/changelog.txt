@@ -1,2 +1,7 @@
+[B]1.0.1[/B]
+- Letöltési hibák kiírása és naplózása
+- Hosszabb várakozás, újrapróbálkozás
+- Üzenet, ha aznap nincs több meccs
+
 [B]1.0.0[/B]
 - Első verzió
