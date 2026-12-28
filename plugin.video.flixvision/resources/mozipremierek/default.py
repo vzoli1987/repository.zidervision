@@ -31,10 +31,7 @@ from resources.lib.adapters import ADAPTERS
 from resources.lib.adapters.base import source_details_text
 from resources.lib.aggregator import group_movies, normalize_title
 
-try:
-    import resolveurl
-except ImportError:
-    resolveurl = None
+from resources.lib.lazy import resolveurl     # lusta: csak lejátszáskor töltődik be
 
 try:
     import zidervisionurlresolver
@@ -59,6 +56,9 @@ class BackgroundProgress:
     """Non-modal Kodi progress shown in the skin's background-progress area."""
     def __init__(self, heading, message=''):
         self.heading = heading
+        from resources.lib import busy as _busy
+        _busy.external_enter()
+        self._ext = True
         self.dialog = xbmcgui.DialogProgressBG()
         self.dialog.create(heading, message or ' ')
         try:
@@ -82,6 +82,10 @@ class BackgroundProgress:
 
     def close(self):
         self.dialog.close()
+        if getattr(self, '_ext', False):
+            self._ext = False
+            from resources.lib import busy as _busy
+            _busy.external_exit()
 
 
 class ModalProgress:
@@ -91,6 +95,9 @@ class ModalProgress:
         from resources.lib import hosts
         from resources.lib.visual import make_search_progress
         self.heading = heading
+        from resources.lib import busy as _busy
+        _busy.external_enter()
+        self._ext = True
         hosts.wait_progress_window_closed()
         self.dialog = make_search_progress(heading, message or ' ', title=title, year=year,
                                            fallback=hosts.PausableProgress)
@@ -126,6 +133,10 @@ class ModalProgress:
 
     def close(self):
         self.dialog.close()
+        if getattr(self, '_ext', False):
+            self._ext = False
+            from resources.lib import busy as _busy
+            _busy.external_exit()
 
 
 def highest_srcset_url(srcset):
@@ -392,6 +403,32 @@ class SiteParser(HTMLParser):
 
 
 def fetch_page(path):
+    """Oldal letöltése; visszalépéskor a gyorsítótárból jön (film-adatlap: a beállított órák, listák: 15 perc)."""
+    try:
+        hours = int(ADDON.getSettingInt('cache_hours'))
+    except Exception:  # noqa: BLE001
+        hours = 6
+    ttl = (hours * 3600 if path.startswith('/movie/') else min(hours * 3600, 900)) if hours > 0 else 0
+    db = None
+    key = 'mozi_page:' + path
+    if ttl:
+        try:
+            db = _cache_db()
+            cached = db.get_text(key, ttl=ttl) if db is not None else None
+            if cached:
+                return cached
+        except Exception:  # noqa: BLE001 - a gyorsítótár hibája ne akadályozza a letöltést
+            db = None
+    text = _fetch_page_net(path)
+    if ttl and db is not None:
+        try:
+            db.set_text(key, text)
+        except Exception:  # noqa: BLE001
+            pass
+    return text
+
+
+def _fetch_page_net(path):
     url = urljoin(BASE + '/', path.lstrip('/'))
     # Kodi's Python HTTP client needs percent-encoded non-ASCII genre slugs.
     url = quote(url, safe=":/?&=%#[]@!$'()*+,;")
@@ -972,6 +1009,8 @@ def show_movie(path, requested_year='', related=True):
         if vid and vid not in seen:
             seen.add(vid)
             add_trailer(entry)
+    global ORIGINAL_TITLE
+    ORIGINAL_TITLE = getattr(parser, 'original_title', '') or ''
     add_adapter_hosts(title, path, requested_year or parser.year)
     for entry in (parser.movies if related else []):
         if entry.get('href') != path:
@@ -1154,6 +1193,27 @@ def update_source_progress(progress, percent, page_name, completed, total, count
     progress.update(percent, '\n'.join((line1, line2, line3)))
 
 
+def _screened_sources(adapter, movie):
+    from resources.lib.hosts import screened_sources
+    return screened_sources(adapter, movie)
+
+
+
+def _stop_pool(pool):
+    """Nem vár a beragadt szálakra; a Kodi régebbi Pythonjában (<3.9) nincs cancel_futures."""
+    try:
+        pool.shutdown(wait=False, cancel_futures=True)
+    except TypeError:
+        pool.shutdown(wait=False)
+
+
+class _NoWaitExecutor(concurrent.futures.ThreadPoolExecutor):
+    """A kilépéskor nem várja meg a lassú szálakat (az időkorlát miatt hátramaradtakat)."""
+    def __exit__(self, *exc_info):
+        _stop_pool(self)
+        return False
+
+
 def pending_activity(futures, remaining, adapter_index):
     running = [futures[future][adapter_index].name for future in remaining if future.running()]
     queued = [futures[future][adapter_index].name for future in remaining if not future.running()]
@@ -1227,7 +1287,10 @@ def filter_groups_by_year(groups, requested_year, tolerance=1):
     return filtered
 
 
-def add_adapter_hosts(title, path, requested_year=''):
+ORIGINAL_TITLE = ''     # a megnyitott film eredeti címe (show_movie állítja)
+
+
+def _add_adapter_hosts(title, path, requested_year=''):
     """Automatically search providers on movie open, showing live progress and host rows."""
     cached_sources = load_host_cache(title, path, requested_year)
     if cached_sources is not None:
@@ -1252,16 +1315,39 @@ def add_adapter_hosts(title, path, requested_year=''):
     for adapter in ADAPTERS:
         adapter_mark(progress, adapter.name, 'busy')
     found_counts = {}
+    # Futó csővezeték: a pontos címegyezésű találat hostjait azonnal olvassuk, nem a teljes keresés vége után.
+    early, early_pool = {}, _NoWaitExecutor(max_workers=4)
+    early_title = normalize_title(title)
+    early_match = re.search(r'\b(?:19|20)\d{2}\b', str(requested_year or ''))
+    early_year = int(early_match.group(0)) if early_match else 0
+
+    def early_start(adapter, found):
+        for movie in found:
+            try:
+                if normalize_title(movie.get('title', '')) != early_title:
+                    continue
+                year_match = re.search(r'\b(?:19|20)\d{2}\b', str(movie.get('year') or ''))
+                if early_year and year_match and abs(int(year_match.group(0)) - early_year) > 1:
+                    continue
+                key = (movie.get('adapter_id'), movie.get('url'))
+                if key not in early:
+                    early[key] = (early_pool.submit(_screened_sources, adapter, movie), time.monotonic())
+            except Exception:  # noqa: BLE001
+                pass
+
     try:
         # Adapter searches are network-I/O bound. Run a small bounded pool and
         # consume completions on this Kodi/plugin thread so progress UI stays safe.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(4, total_adapters))) as executor:
+        from resources.lib.hosts import search_time_limit
+        limit, loop_started = search_time_limit(), time.monotonic()
+        last_progress = loop_started      # a korlát az elakadt, nem a lassú adaptert zárja le
+        with _NoWaitExecutor(max_workers=max(1, min(4, total_adapters))) as executor:
             futures = {}
             for adapter in ADAPTERS:
                 started_at = time.monotonic()
                 contextual = getattr(adapter, 'search_with_meta', None)
                 if callable(contextual):
-                    futures[executor.submit(contextual, title, {'year': requested_year})] = (adapter, started_at)
+                    futures[executor.submit(contextual, title, {'year': requested_year, 'original_title': ORIGINAL_TITLE})] = (adapter, started_at)
                 else:
                     futures[executor.submit(adapter.search, title)] = (adapter, started_at)
             completed = 0
@@ -1272,9 +1358,20 @@ def add_adapter_hosts(title, path, requested_year=''):
                     for pending in remaining:
                         pending.cancel()
                     break
+                now_t = time.monotonic()
+                if limit and any(found_counts.values()) and (now_t - last_progress > limit
+                                                             or now_t - loop_started > limit * 2.5):
+                    for future in remaining:
+                        adapter_mark(progress, futures[future][0].name, 'none', None, 'időkorlát')
+                        future.cancel()
+                    xbmc.log('%s search time limit (%ds): %d adapters left unfinished' % (
+                        ADDON_ID, limit, len(remaining)), xbmc.LOGINFO)
+                    break
                 done, remaining = concurrent.futures.wait(
                     remaining, timeout=0.4, return_when=concurrent.futures.FIRST_COMPLETED
                 )
+                if done:
+                    last_progress = time.monotonic()
                 if not done:
                     update_source_progress(
                         progress, int(25 * completed / max(1, total_adapters)),
@@ -1288,6 +1385,7 @@ def add_adapter_hosts(title, path, requested_year=''):
                     try:
                         found = future.result() or []
                         records.extend(found)
+                        early_start(adapter, found)
                         xbmc.log(
                             '%s PERF adapter_search adapter=%s elapsed=%.2fs results=%d' %
                             (ADDON_ID, adapter.adapter_id, time.monotonic() - started_at, len(found)),
@@ -1387,10 +1485,13 @@ def add_adapter_hosts(title, path, requested_year=''):
         row_counts = {}
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(3, len(tasks)))) as executor:
-                futures = {
-                    executor.submit(adapter.sources, movie): (movie, adapter, time.monotonic())
-                    for movie, adapter in tasks
-                }
+                futures = {}
+                for movie, adapter in tasks:
+                    pre = early.get((movie.get('adapter_id'), movie.get('url')))
+                    if pre:
+                        futures[pre[0]] = (movie, adapter, pre[1])
+                    else:
+                        futures[executor.submit(_screened_sources, adapter, movie)] = (movie, adapter, time.monotonic())
                 completed = 0
                 remaining = set(futures)
                 while remaining:
@@ -1454,6 +1555,7 @@ def add_adapter_hosts(title, path, requested_year=''):
         except Exception as exc:
             errors.append('Forráslista: %s' % exc)
             xbmc.log('%s progress/source error: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+    _stop_pool(early_pool)
     if sources and not cancelled:
         try:
             update_source_progress(progress, 100, 'kész: %d találat' % len(sources), 1, 1, counts, 'KÉSZ')
@@ -1468,6 +1570,10 @@ def add_adapter_hosts(title, path, requested_year=''):
         except (OSError, TypeError, ValueError) as exc:
             xbmc.log('%s host cache save failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
     return render_host_rows(title, sources, cancelled, errors)
+
+
+def add_adapter_hosts(title, path, requested_year=''):
+    return _add_adapter_hosts(title, path, requested_year)
 
 
 def render_host_rows(title, sources, cancelled=False, errors=None):

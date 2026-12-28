@@ -11,7 +11,7 @@ import re
 from html import unescape
 from urllib.parse import parse_qs, quote_plus, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, canonical_hostname
 from ..net import SourceUnavailable, get

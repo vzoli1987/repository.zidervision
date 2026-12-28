@@ -4,211 +4,444 @@
   <animation effect="fade" time="250">WindowOpen</animation>
   <animation effect="fade" time="180">WindowClose</animation>
   <controls>
+    <!-- háttér: a film saját képei áttűnéssel váltják egymást, lassú nagyítással (Ken Burns); gyenge módban álló kép -->
+    <control type="group">
+      <visible>String.IsEmpty(Window.Property(lite))</visible>
+      <control type="image"><left>-60</left><top>-34</top><width>2040</width><height>1148</height>
+        <texture background="true">$INFO[Window.Property(bgA)]</texture><aspectratio>scale</aspectratio>
+        <visible>String.IsEqual(Window.Property(bgshow),A)</visible>
+        <animation effect="fade" time="1400">VisibleChange</animation>
+        <animation effect="zoom" start="100" end="110" center="960,540" time="22000" tween="sine" easing="inout" pulse="true" condition="true">Conditional</animation></control>
+      <control type="image"><left>-60</left><top>-34</top><width>2040</width><height>1148</height>
+        <texture background="true">$INFO[Window.Property(bgB)]</texture><aspectratio>scale</aspectratio>
+        <visible>String.IsEqual(Window.Property(bgshow),B)</visible>
+        <animation effect="fade" time="1400">VisibleChange</animation>
+        <animation effect="zoom" start="100" end="110" center="960,540" time="22000" tween="sine" easing="inout" pulse="true" condition="true">Conditional</animation></control>
+    </control>
     <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture background="true">$INFO[Window.Property(fanart)]</texture><aspectratio>scale</aspectratio></control>
+      <texture background="true">$INFO[Window.Property(fanart)]</texture><aspectratio>scale</aspectratio>
+      <visible>!String.IsEmpty(Window.Property(lite))</visible></control>
     <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture>white.png</texture><colordiffuse>B8070A12</colordiffuse></control>
+      <texture>white.png</texture><colordiffuse>80070A12</colordiffuse></control>
     <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture>fade_side.png</texture><colordiffuse>99000000</colordiffuse></control>
+      <texture>fade_side.png</texture><colordiffuse>B3000000</colordiffuse></control>
     <control type="image"><left>0</left><top>540</top><width>1920</width><height>540</height>
       <texture>fade.png</texture><colordiffuse>99000000</colordiffuse></control>
 
-    <!-- bal oldal: poszter, cím -->
-    <control type="group">
-      <left>110</left><top>120</top>
-      <control type="image"><left>-10</left><top>-10</top><width>420</width><height>620</height>
-        <texture border="18">round.png</texture><colordiffuse>40FFFFFF</colordiffuse>
-        <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
-      <control type="image"><left>0</left><top>0</top><width>400</width><height>600</height>
-        <texture background="true">$INFO[Window.Property(poster)]</texture><aspectratio>scale</aspectratio>
-        <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
-      <control type="label"><left>0</left><top>620</top><width>420</width><height>110</height>
+    <!-- bal panel: poszter, cím, évszám -->
+    <control type="group"><left>80</left><top>100</top>
+      <control type="group">
+        <visible>!String.IsEmpty(Window.Property(poster))</visible>
+        <animation effect="slide" start="0,5" end="0,-7" time="4200" tween="sine" easing="inout" pulse="true" condition="String.IsEmpty(Window.Property(lite))">Conditional</animation>
+        <control type="image"><left>-8</left><top>-8</top><width>296</width><height>436</height>
+          <texture border="18">round.png</texture><colordiffuse>40FFFFFF</colordiffuse></control>
+        <control type="image"><left>0</left><top>0</top><width>280</width><height>420</height>
+          <texture background="true">$INFO[Window.Property(poster)]</texture><aspectratio>scale</aspectratio></control>
+      </control>
+      <control type="label"><left>320</left><top>0</top><width>560</width><height>150</height>
         <font>font37</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
-        <label>$INFO[Window.Property(title)]</label><visible>!String.IsEmpty(Window.Property(poster))</visible></control>
-      <control type="label"><left>0</left><top>740</top><width>420</width><height>34</height>
+        <label>$INFO[Window.Property(title)]</label>
+        <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="label"><left>320</left><top>150</top><width>560</width><height>36</height>
         <font>font13</font><textcolor>FFD9B15F</textcolor><label>$INFO[Window.Property(subtitle)]</label>
         <visible>!String.IsEmpty(Window.Property(poster))</visible></control>
-      <control type="label"><left>0</left><top>0</top><width>420</width><height>330</height>
-        <font>font37</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline><aligny>bottom</aligny>
-        <label>$INFO[Window.Property(title)]</label><visible>String.IsEmpty(Window.Property(poster))</visible></control>
-      <control type="label"><left>0</left><top>340</top><width>420</width><height>34</height>
+      <control type="label"><left>0</left><top>0</top><width>860</width><height>150</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
+        <label>$INFO[Window.Property(title)]</label>
+        <visible>String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="label"><left>0</left><top>150</top><width>860</width><height>36</height>
         <font>font13</font><textcolor>FFD9B15F</textcolor><label>$INFO[Window.Property(subtitle)]</label>
         <visible>String.IsEmpty(Window.Property(poster))</visible></control>
+      <control type="group"><left>320</left><top>214</top>
+        <visible>!String.IsEmpty(Window.Property(l0_name))</visible>
+        <control type="image"><left>0</left><top>0</top><width>128</width><height>128</height>
+          <texture border="16">round.png</texture><colordiffuse>30FFFFFF</colordiffuse></control>
+        <control type="image"><left>2</left><top>2</top><width>124</width><height>124</height>
+          <texture background="true">$INFO[Window.Property(l0_photo)]</texture><aspectratio>scale</aspectratio>
+          <visible>!String.IsEmpty(Window.Property(l0_photo))</visible>
+          <animation effect="fade" time="450" condition="String.IsEmpty(Window.Property(lite))">Visible</animation></control>
+        <control type="label"><left>-6</left><top>134</top><width>140</width><height>72</height>
+          <align>center</align><font>font12</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
+          <label>$INFO[Window.Property(l0_name)]</label></control>
+      </control>
+      <control type="group"><left>460</left><top>214</top>
+        <visible>!String.IsEmpty(Window.Property(l1_name))</visible>
+        <control type="image"><left>0</left><top>0</top><width>128</width><height>128</height>
+          <texture border="16">round.png</texture><colordiffuse>30FFFFFF</colordiffuse></control>
+        <control type="image"><left>2</left><top>2</top><width>124</width><height>124</height>
+          <texture background="true">$INFO[Window.Property(l1_photo)]</texture><aspectratio>scale</aspectratio>
+          <visible>!String.IsEmpty(Window.Property(l1_photo))</visible>
+          <animation effect="fade" time="450" condition="String.IsEmpty(Window.Property(lite))">Visible</animation></control>
+        <control type="label"><left>-6</left><top>134</top><width>140</width><height>72</height>
+          <align>center</align><font>font12</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
+          <label>$INFO[Window.Property(l1_name)]</label></control>
+      </control>
+      <control type="group"><left>600</left><top>214</top>
+        <visible>!String.IsEmpty(Window.Property(l2_name))</visible>
+        <control type="image"><left>0</left><top>0</top><width>128</width><height>128</height>
+          <texture border="16">round.png</texture><colordiffuse>30FFFFFF</colordiffuse></control>
+        <control type="image"><left>2</left><top>2</top><width>124</width><height>124</height>
+          <texture background="true">$INFO[Window.Property(l2_photo)]</texture><aspectratio>scale</aspectratio>
+          <visible>!String.IsEmpty(Window.Property(l2_photo))</visible>
+          <animation effect="fade" time="450" condition="String.IsEmpty(Window.Property(lite))">Visible</animation></control>
+        <control type="label"><left>-6</left><top>134</top><width>140</width><height>72</height>
+          <align>center</align><font>font12</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
+          <label>$INFO[Window.Property(l2_name)]</label></control>
+      </control>
+      <control type="group"><left>740</left><top>214</top>
+        <visible>!String.IsEmpty(Window.Property(l3_name))</visible>
+        <control type="image"><left>0</left><top>0</top><width>128</width><height>128</height>
+          <texture border="16">round.png</texture><colordiffuse>30FFFFFF</colordiffuse></control>
+        <control type="image"><left>2</left><top>2</top><width>124</width><height>124</height>
+          <texture background="true">$INFO[Window.Property(l3_photo)]</texture><aspectratio>scale</aspectratio>
+          <visible>!String.IsEmpty(Window.Property(l3_photo))</visible>
+          <animation effect="fade" time="450" condition="String.IsEmpty(Window.Property(lite))">Visible</animation></control>
+        <control type="label"><left>-6</left><top>134</top><width>140</width><height>72</height>
+          <align>center</align><font>font12</font><textcolor>FFFFFFFF</textcolor><wrapmultiline>true</wrapmultiline>
+          <label>$INFO[Window.Property(l3_name)]</label></control>
+      </control>
     </control>
 
-    <!-- jobb oldal: fázis, százalék, sáv -->
-    <control type="label"><left>600</left><top>112</top><width>900</width><height>40</height>
+    <!-- további szereplők és rendezők: csak névvel, három oszlopban -->
+    <control type="label"><left>80</left><top>560</top><width>600</width><height>30</height>
+      <font>font12</font><textcolor>FF72D5C9</textcolor><label>RENDEZŐ ÉS TOVÁBBI SZEREPLŐK</label>
+      <visible>!String.IsEmpty(Window.Property(o0_name))</visible></control>
+    <control type="group"><left>80</left><top>598</top>
+      <control type="label"><left>0</left><top>0</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o0_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o0_role),R)</visible></control>
+      <control type="label"><left>0</left><top>0</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o0_name)]</label>
+        <visible>String.IsEqual(Window.Property(o0_role),R)</visible></control>
+      <control type="label"><left>0</left><top>36</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o1_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o1_role),R)</visible></control>
+      <control type="label"><left>0</left><top>36</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o1_name)]</label>
+        <visible>String.IsEqual(Window.Property(o1_role),R)</visible></control>
+      <control type="label"><left>0</left><top>72</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o2_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o2_role),R)</visible></control>
+      <control type="label"><left>0</left><top>72</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o2_name)]</label>
+        <visible>String.IsEqual(Window.Property(o2_role),R)</visible></control>
+      <control type="label"><left>0</left><top>108</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o3_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o3_role),R)</visible></control>
+      <control type="label"><left>0</left><top>108</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o3_name)]</label>
+        <visible>String.IsEqual(Window.Property(o3_role),R)</visible></control>
+      <control type="label"><left>0</left><top>144</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o4_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o4_role),R)</visible></control>
+      <control type="label"><left>0</left><top>144</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o4_name)]</label>
+        <visible>String.IsEqual(Window.Property(o4_role),R)</visible></control>
+      <control type="label"><left>0</left><top>180</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o5_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o5_role),R)</visible></control>
+      <control type="label"><left>0</left><top>180</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o5_name)]</label>
+        <visible>String.IsEqual(Window.Property(o5_role),R)</visible></control>
+      <control type="label"><left>0</left><top>216</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o6_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o6_role),R)</visible></control>
+      <control type="label"><left>0</left><top>216</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o6_name)]</label>
+        <visible>String.IsEqual(Window.Property(o6_role),R)</visible></control>
+      <control type="label"><left>0</left><top>252</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o7_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o7_role),R)</visible></control>
+      <control type="label"><left>0</left><top>252</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o7_name)]</label>
+        <visible>String.IsEqual(Window.Property(o7_role),R)</visible></control>
+      <control type="label"><left>0</left><top>288</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o8_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o8_role),R)</visible></control>
+      <control type="label"><left>0</left><top>288</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o8_name)]</label>
+        <visible>String.IsEqual(Window.Property(o8_role),R)</visible></control>
+      <control type="label"><left>0</left><top>324</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o9_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o9_role),R)</visible></control>
+      <control type="label"><left>0</left><top>324</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o9_name)]</label>
+        <visible>String.IsEqual(Window.Property(o9_role),R)</visible></control>
+      <control type="label"><left>0</left><top>360</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o10_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o10_role),R)</visible></control>
+      <control type="label"><left>0</left><top>360</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o10_name)]</label>
+        <visible>String.IsEqual(Window.Property(o10_role),R)</visible></control>
+      <control type="label"><left>0</left><top>396</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o11_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o11_role),R)</visible></control>
+      <control type="label"><left>0</left><top>396</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o11_name)]</label>
+        <visible>String.IsEqual(Window.Property(o11_role),R)</visible></control>
+      <control type="label"><left>290</left><top>0</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o12_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o12_role),R)</visible></control>
+      <control type="label"><left>290</left><top>0</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o12_name)]</label>
+        <visible>String.IsEqual(Window.Property(o12_role),R)</visible></control>
+      <control type="label"><left>290</left><top>36</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o13_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o13_role),R)</visible></control>
+      <control type="label"><left>290</left><top>36</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o13_name)]</label>
+        <visible>String.IsEqual(Window.Property(o13_role),R)</visible></control>
+      <control type="label"><left>290</left><top>72</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o14_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o14_role),R)</visible></control>
+      <control type="label"><left>290</left><top>72</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o14_name)]</label>
+        <visible>String.IsEqual(Window.Property(o14_role),R)</visible></control>
+      <control type="label"><left>290</left><top>108</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o15_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o15_role),R)</visible></control>
+      <control type="label"><left>290</left><top>108</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o15_name)]</label>
+        <visible>String.IsEqual(Window.Property(o15_role),R)</visible></control>
+      <control type="label"><left>290</left><top>144</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o16_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o16_role),R)</visible></control>
+      <control type="label"><left>290</left><top>144</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o16_name)]</label>
+        <visible>String.IsEqual(Window.Property(o16_role),R)</visible></control>
+      <control type="label"><left>290</left><top>180</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o17_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o17_role),R)</visible></control>
+      <control type="label"><left>290</left><top>180</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o17_name)]</label>
+        <visible>String.IsEqual(Window.Property(o17_role),R)</visible></control>
+      <control type="label"><left>290</left><top>216</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o18_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o18_role),R)</visible></control>
+      <control type="label"><left>290</left><top>216</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o18_name)]</label>
+        <visible>String.IsEqual(Window.Property(o18_role),R)</visible></control>
+      <control type="label"><left>290</left><top>252</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o19_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o19_role),R)</visible></control>
+      <control type="label"><left>290</left><top>252</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o19_name)]</label>
+        <visible>String.IsEqual(Window.Property(o19_role),R)</visible></control>
+      <control type="label"><left>290</left><top>288</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o20_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o20_role),R)</visible></control>
+      <control type="label"><left>290</left><top>288</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o20_name)]</label>
+        <visible>String.IsEqual(Window.Property(o20_role),R)</visible></control>
+      <control type="label"><left>290</left><top>324</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o21_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o21_role),R)</visible></control>
+      <control type="label"><left>290</left><top>324</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o21_name)]</label>
+        <visible>String.IsEqual(Window.Property(o21_role),R)</visible></control>
+      <control type="label"><left>290</left><top>360</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o22_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o22_role),R)</visible></control>
+      <control type="label"><left>290</left><top>360</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o22_name)]</label>
+        <visible>String.IsEqual(Window.Property(o22_role),R)</visible></control>
+      <control type="label"><left>290</left><top>396</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o23_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o23_role),R)</visible></control>
+      <control type="label"><left>290</left><top>396</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o23_name)]</label>
+        <visible>String.IsEqual(Window.Property(o23_role),R)</visible></control>
+      <control type="label"><left>580</left><top>0</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o24_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o24_role),R)</visible></control>
+      <control type="label"><left>580</left><top>0</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o24_name)]</label>
+        <visible>String.IsEqual(Window.Property(o24_role),R)</visible></control>
+      <control type="label"><left>580</left><top>36</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o25_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o25_role),R)</visible></control>
+      <control type="label"><left>580</left><top>36</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o25_name)]</label>
+        <visible>String.IsEqual(Window.Property(o25_role),R)</visible></control>
+      <control type="label"><left>580</left><top>72</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o26_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o26_role),R)</visible></control>
+      <control type="label"><left>580</left><top>72</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o26_name)]</label>
+        <visible>String.IsEqual(Window.Property(o26_role),R)</visible></control>
+      <control type="label"><left>580</left><top>108</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o27_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o27_role),R)</visible></control>
+      <control type="label"><left>580</left><top>108</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o27_name)]</label>
+        <visible>String.IsEqual(Window.Property(o27_role),R)</visible></control>
+      <control type="label"><left>580</left><top>144</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o28_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o28_role),R)</visible></control>
+      <control type="label"><left>580</left><top>144</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o28_name)]</label>
+        <visible>String.IsEqual(Window.Property(o28_role),R)</visible></control>
+      <control type="label"><left>580</left><top>180</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o29_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o29_role),R)</visible></control>
+      <control type="label"><left>580</left><top>180</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o29_name)]</label>
+        <visible>String.IsEqual(Window.Property(o29_role),R)</visible></control>
+      <control type="label"><left>580</left><top>216</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o30_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o30_role),R)</visible></control>
+      <control type="label"><left>580</left><top>216</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o30_name)]</label>
+        <visible>String.IsEqual(Window.Property(o30_role),R)</visible></control>
+      <control type="label"><left>580</left><top>252</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o31_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o31_role),R)</visible></control>
+      <control type="label"><left>580</left><top>252</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o31_name)]</label>
+        <visible>String.IsEqual(Window.Property(o31_role),R)</visible></control>
+      <control type="label"><left>580</left><top>288</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o32_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o32_role),R)</visible></control>
+      <control type="label"><left>580</left><top>288</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o32_name)]</label>
+        <visible>String.IsEqual(Window.Property(o32_role),R)</visible></control>
+      <control type="label"><left>580</left><top>324</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o33_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o33_role),R)</visible></control>
+      <control type="label"><left>580</left><top>324</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o33_name)]</label>
+        <visible>String.IsEqual(Window.Property(o33_role),R)</visible></control>
+      <control type="label"><left>580</left><top>360</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o34_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o34_role),R)</visible></control>
+      <control type="label"><left>580</left><top>360</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o34_name)]</label>
+        <visible>String.IsEqual(Window.Property(o34_role),R)</visible></control>
+      <control type="label"><left>580</left><top>396</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(o35_name)]</label>
+        <visible>!String.IsEqual(Window.Property(o35_role),R)</visible></control>
+      <control type="label"><left>580</left><top>396</top><width>280</width><height>34</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>$INFO[Window.Property(o35_name)]</label>
+        <visible>String.IsEqual(Window.Property(o35_role),R)</visible></control>
+    </control>
+
+    <!-- jobb panel: fázis, százalék, sáv -->
+    <control type="label"><left>1010</left><top>112</top><width>600</width><height>40</height>
       <font>font14</font><textcolor>FFBCA8E8</textcolor><label>$INFO[Window.Property(phase)]</label></control>
-    <control type="label"><left>600</left><top>150</top><width>1000</width><height>40</height>
+    <control type="label"><left>1010</left><top>150</top><width>800</width><height>40</height>
       <font>font13</font><textcolor>FFE6ECF2</textcolor><label>$INFO[Window.Property(current)]</label></control>
-    <control type="label"><left>1500</left><top>104</top><width>310</width><height>90</height>
+    <control type="label"><left>1560</left><top>104</top><width>280</width><height>90</height>
       <align>right</align><font>font45</font><textcolor>FFFF9E64</textcolor><label>$INFO[Window.Property(percent_text)]</label></control>
-    <control type="image"><left>600</left><top>212</top><width>1210</width><height>14</height>
-      <texture border="7">round.png</texture><colordiffuse>33FFFFFF</colordiffuse></control>
-    <control type="progress" id="200"><left>600</left><top>212</top><width>1210</width><height>14</height>
+    <control type="image"><left>1010</left><top>212</top><width>830</width><height>6</height>
+      <texture>white.png</texture><colordiffuse>26FFFFFF</colordiffuse></control>
+    <control type="progress" id="200"><left>1010</left><top>212</top><width>830</width><height>6</height>
       <texturebg colordiffuse="00FFFFFF">white.png</texturebg>
       <lefttexture colordiffuse="FF72D5C9">white.png</lefttexture>
       <midtexture colordiffuse="FF72D5C9">white.png</midtexture>
       <righttexture colordiffuse="FF72D5C9">white.png</righttexture>
       <overlaytexture colordiffuse="00FFFFFF">white.png</overlaytexture></control>
+    <control type="label"><left>1010</left><top>228</top><width>830</width><height>32</height>
+      <font>font12</font><textcolor>99FFFFFF</textcolor><label>$INFO[Window.Property(adapters_line)]</label></control>
 
-    <!-- adaptercsempék -->
-    <control type="panel" id="100"><left>600</left><top>262</top><width>1210</width><height>530</height>
+    <!-- csak a találatos adapterek jelennek meg (egy oszlop) -->
+    <control type="panel" id="100"><left>1010</left><top>276</top><width>830</width><height>540</height>
       <orientation>vertical</orientation>
       <scrolltime>200</scrolltime>
-      <itemlayout width="403" height="90">
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>26FFFFFF</colordiffuse></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>8C2E9E63</colordiffuse>
+      <itemlayout width="415" height="50">
+          <control type="image"><left>2</left><top>15</top><width>20</width><height>20</height>
+            <texture border="10">round.png</texture><colordiffuse>FF2E9E63</colordiffuse>
             <visible>String.IsEqual(ListItem.Property(state),done)</visible></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>8CC99A2E</colordiffuse>
-            <visible>String.IsEqual(ListItem.Property(state),busy)</visible>
-            <animation effect="fade" start="55" end="100" time="650" pulse="true" condition="true">Conditional</animation></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>8CC4453F</colordiffuse>
+          <control type="image"><left>2</left><top>15</top><width>20</width><height>20</height>
+            <texture border="10">round.png</texture><colordiffuse>FFE0A33A</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),busy) | String.IsEqual(ListItem.Property(state),empty)</visible>
+            <animation effect="fade" start="35" end="100" time="650" pulse="true" condition="true">Conditional</animation></control>
+          <control type="image"><left>2</left><top>15</top><width>20</width><height>20</height>
+            <texture border="10">round.png</texture><colordiffuse>FFE05555</colordiffuse>
             <visible>String.IsEqual(ListItem.Property(state),error)</visible></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>14FFFFFF</colordiffuse>
-            <visible>String.IsEqual(ListItem.Property(state),empty)</visible></control>
-          <control type="image"><left>18</left><top>14</top><width>54</width><height>54</height>
+          <control type="image"><left>30</left><top>8</top><width>34</width><height>34</height>
             <texture fallback="adapter.png">$INFO[ListItem.Icon]</texture><aspectratio>keep</aspectratio></control>
-          <control type="label"><left>86</left><top>10</top><width>210</width><height>30</height>
-            <font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
-          <control type="label"><left>86</left><top>44</top><width>230</width><height>26</height>
-            <font>font12</font><textcolor>D9FFFFFF</textcolor><label>$INFO[ListItem.Label2]</label></control>
-          <control type="label"><left>290</left><top>6</top><width>90</width><height>70</height>
-            <align>right</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+          <control type="label"><left>72</left><top>6</top><width>272</width><height>38</height>
+            <font>font13</font><textcolor>FFFFFFFF</textcolor><scroll>true</scroll><label>$INFO[ListItem.Label]</label></control>
+          <control type="label"><left>340</left><top>6</top><width>66</width><height>38</height>
+            <align>right</align><font>font13</font><textcolor>FFFFFFFF</textcolor>
             <label>$INFO[ListItem.Property(count)]</label></control>
       </itemlayout>
-      <focusedlayout width="403" height="90">
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>26FFFFFF</colordiffuse></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>8C2E9E63</colordiffuse>
+      <focusedlayout width="415" height="50">
+          <control type="image"><left>2</left><top>15</top><width>20</width><height>20</height>
+            <texture border="10">round.png</texture><colordiffuse>FF2E9E63</colordiffuse>
             <visible>String.IsEqual(ListItem.Property(state),done)</visible></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>8CC99A2E</colordiffuse>
-            <visible>String.IsEqual(ListItem.Property(state),busy)</visible>
-            <animation effect="fade" start="55" end="100" time="650" pulse="true" condition="true">Conditional</animation></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>8CC4453F</colordiffuse>
+          <control type="image"><left>2</left><top>15</top><width>20</width><height>20</height>
+            <texture border="10">round.png</texture><colordiffuse>FFE0A33A</colordiffuse>
+            <visible>String.IsEqual(ListItem.Property(state),busy) | String.IsEqual(ListItem.Property(state),empty)</visible>
+            <animation effect="fade" start="35" end="100" time="650" pulse="true" condition="true">Conditional</animation></control>
+          <control type="image"><left>2</left><top>15</top><width>20</width><height>20</height>
+            <texture border="10">round.png</texture><colordiffuse>FFE05555</colordiffuse>
             <visible>String.IsEqual(ListItem.Property(state),error)</visible></control>
-          <control type="image"><left>0</left><top>0</top><width>394</width><height>82</height>
-            <texture border="18">round.png</texture><colordiffuse>14FFFFFF</colordiffuse>
-            <visible>String.IsEqual(ListItem.Property(state),empty)</visible></control>
-          <control type="image"><left>18</left><top>14</top><width>54</width><height>54</height>
+          <control type="image"><left>30</left><top>8</top><width>34</width><height>34</height>
             <texture fallback="adapter.png">$INFO[ListItem.Icon]</texture><aspectratio>keep</aspectratio></control>
-          <control type="label"><left>86</left><top>10</top><width>210</width><height>30</height>
-            <font>font13</font><textcolor>FFFFFFFF</textcolor><label>$INFO[ListItem.Label]</label></control>
-          <control type="label"><left>86</left><top>44</top><width>230</width><height>26</height>
-            <font>font12</font><textcolor>D9FFFFFF</textcolor><label>$INFO[ListItem.Label2]</label></control>
-          <control type="label"><left>290</left><top>6</top><width>90</width><height>70</height>
-            <align>right</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
+          <control type="label"><left>72</left><top>6</top><width>272</width><height>38</height>
+            <font>font13</font><textcolor>FFFFFFFF</textcolor><scroll>true</scroll><label>$INFO[ListItem.Label]</label></control>
+          <control type="label"><left>340</left><top>6</top><width>66</width><height>38</height>
+            <align>right</align><font>font13</font><textcolor>FFFFFFFF</textcolor>
             <label>$INFO[ListItem.Property(count)]</label></control>
       </focusedlayout>
     </control>
 
-    <!-- minőségszámlálók -->
-    <control type="group"><left>600</left><top>830</top><width>1210</width><height>100</height>
-        <control type="group">
-          <left>0</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FFBCA8E8</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FFBCA8E8</textcolor><label>4K</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_4k)]</label></control>
-        </control>
-        <control type="group">
-          <left>150</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FF72D5C9</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FF72D5C9</textcolor><label>1080p</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_1080)]</label></control>
-        </control>
-        <control type="group">
-          <left>300</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FF77B5FF</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FF77B5FF</textcolor><label>720p</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_720)]</label></control>
-        </control>
-        <control type="group">
-          <left>450</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FF66CC88</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FF66CC88</textcolor><label>HD</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_hd)]</label></control>
-        </control>
-        <control type="group">
-          <left>600</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FFA7B0BA</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FFA7B0BA</textcolor><label>SD</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_sd)]</label></control>
-        </control>
-        <control type="group">
-          <left>750</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FFFFB86C</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FFFFB86C</textcolor><label>DVD</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_dvd)]</label></control>
-        </control>
-        <control type="group">
-          <left>900</left><top>0</top><width>140</width><height>100</height>
-          <control type="image"><left>0</left><top>0</top><width>140</width><height>100</height>
-            <texture border="18">round.png</texture><colordiffuse>2EFFFFFF</colordiffuse></control>
-          <control type="image"><left>18</left><top>0</top><width>104</width><height>5</height>
-            <texture>white.png</texture><colordiffuse>FFFF7777</colordiffuse></control>
-          <control type="label"><left>0</left><top>12</top><width>140</width><height>28</height>
-            <align>center</align><font>font12</font><textcolor>FFFF7777</textcolor><label>CAM</label></control>
-          <control type="label"><left>0</left><top>38</top><width>140</width><height>52</height>
-            <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor>
-            <label>$INFO[Window.Property(q_cam)]</label></control>
-        </control>
-      <control type="group"><left>1050</left><top>0</top><width>160</width><height>100</height>
-        <control type="image"><left>0</left><top>0</top><width>160</width><height>100</height>
-          <texture border="18">round.png</texture><colordiffuse>4DFF9E64</colordiffuse></control>
-        <control type="label"><left>0</left><top>12</top><width>160</width><height>28</height>
-          <align>center</align><font>font12</font><textcolor>FFFFD2B0</textcolor><label>ÖSSZESEN</label></control>
-        <control type="label"><left>0</left><top>38</top><width>160</width><height>52</height>
-          <align>center</align><font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_total)]</label></control>
-      </control>
+    <!-- minőségszámlálók: sima számok -->
+    <control type="group"><left>1010</left><top>836</top>
+      <control type="image"><left>0</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FFBCA8E8</colordiffuse></control>
+      <control type="label"><left>0</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FFBCA8E8</textcolor><label>4K</label></control>
+      <control type="label"><left>0</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_4k)]</label></control>
+      <control type="image"><left>104</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FF72D5C9</colordiffuse></control>
+      <control type="label"><left>104</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FF72D5C9</textcolor><label>1080p</label></control>
+      <control type="label"><left>104</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_1080)]</label></control>
+      <control type="image"><left>208</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FF77B5FF</colordiffuse></control>
+      <control type="label"><left>208</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FF77B5FF</textcolor><label>720p</label></control>
+      <control type="label"><left>208</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_720)]</label></control>
+      <control type="image"><left>312</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FF66CC88</colordiffuse></control>
+      <control type="label"><left>312</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FF66CC88</textcolor><label>HD</label></control>
+      <control type="label"><left>312</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_hd)]</label></control>
+      <control type="image"><left>416</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FFA7B0BA</colordiffuse></control>
+      <control type="label"><left>416</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FFA7B0BA</textcolor><label>SD</label></control>
+      <control type="label"><left>416</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_sd)]</label></control>
+      <control type="image"><left>520</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FFFFB86C</colordiffuse></control>
+      <control type="label"><left>520</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FFFFB86C</textcolor><label>DVD</label></control>
+      <control type="label"><left>520</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_dvd)]</label></control>
+      <control type="image"><left>624</left><top>0</top><width>84</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FFFF7777</colordiffuse></control>
+      <control type="label"><left>624</left><top>10</top><width>100</width><height>28</height>
+        <font>font12</font><textcolor>FFFF7777</textcolor><label>CAM</label></control>
+      <control type="label"><left>624</left><top>36</top><width>100</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_cam)]</label></control>
+      <control type="image"><left>728</left><top>0</top><width>100</width><height>3</height>
+        <texture>white.png</texture><colordiffuse>FFFF9E64</colordiffuse></control>
+      <control type="label"><left>728</left><top>10</top><width>110</width><height>28</height>
+        <font>font12</font><textcolor>FFFFD2B0</textcolor><label>ÖSSZ.</label></control>
+      <control type="label"><left>728</left><top>36</top><width>110</width><height>56</height>
+        <font>font37</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window.Property(q_total)]</label></control>
     </control>
 
-    <control type="label"><left>600</left><top>992</top><width>900</width><height>40</height>
+    <control type="label"><left>1010</left><top>992</top><width>580</width><height>40</height>
       <font>font12</font><textcolor>99FFFFFF</textcolor><label>$INFO[Window.Property(hint)]</label></control>
-    <control type="button" id="300"><left>1610</left><top>978</top><width>200</width><height>60</height>
+    <control type="button" id="300"><left>1610</left><top>978</top><width>230</width><height>60</height>
       <label>MÉGSE</label><font>font13</font><align>center</align><aligny>center</aligny>
       <textcolor>FFFFFFFF</textcolor><focusedcolor>FFFFFFFF</focusedcolor>
       <texturenofocus border="18" colordiffuse="55FFFFFF">round.png</texturenofocus>

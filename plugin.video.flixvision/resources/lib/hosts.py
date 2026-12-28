@@ -68,7 +68,7 @@ ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo('id')
 HANDLE = int(sys.argv[1])
 PLUGIN_BASE = sys.argv[0]
-HOST_CACHE_SCHEMA = 9
+HOST_CACHE_SCHEMA = 10
 META = {}  # filled by main.film() with the movie's art/plot so host rows look like the movie
 
 
@@ -279,6 +279,8 @@ def update_source_progress(progress, percent, page_name, completed, total, count
 def save_source_queue(title, sources, video_info=None, art=None):
     token = uuid.uuid4().hex
     queue = {'title': title, 'sources': sources}
+    if EPISODE_CTX:
+        queue['watch'] = dict(EPISODE_CTX)
     if isinstance(video_info, dict):
         queue['video_info'] = video_info
     if isinstance(art, dict):
@@ -303,8 +305,16 @@ def _db():
     return get_cache(profile)
 
 
+def _addon_version():
+    try:
+        return xbmcaddon.Addon().getAddonInfo('version')
+    except Exception:  # noqa: BLE001
+        return '0'
+
+
 def source_cache_key(title, movie_path):
-    return 'host:' + hashlib.sha256((movie_path + '|' + normalize_title(title)).encode('utf-8')).hexdigest()
+    # a verzió a kulcsban van: bővítmény-frissítés után a régi találati lista nem él tovább
+    return 'host:' + hashlib.sha256((_addon_version() + '|' + movie_path + '|' + normalize_title(title)).encode('utf-8')).hexdigest()
 
 
 def load_host_cache(title, movie_path):
@@ -404,7 +414,15 @@ class paused(object):
         return False
 
 
-def add_adapter_hosts(title, path):
+def search_time_limit():
+    """Beállítás: hány másodperc után zárja le a hostkeresést (0 = nincs); csak akkor él, ha már van találat."""
+    try:
+        return max(0, int(ADDON.getSettingInt('search_timeout')))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _add_adapter_hosts(title, path):
     """Automatically search providers on movie open, showing live progress and host rows."""
     cached_sources = load_host_cache(title, path)
     if cached_sources is not None:
@@ -428,6 +446,34 @@ def add_adapter_hosts(title, path):
         adapter_mark(progress, adapter.name, 'busy')
     found_counts = {}
     search_context = dict(META) if isinstance(META, dict) else {}
+    # Futó csővezeték: a pontos címegyezésű találat hostjait azonnal olvassuk, nem a teljes keresés vége után.
+    early, early_pool = {}, ThreadPoolExecutor(max_workers=4)
+    early_title, early_year = normalize_title(title), _year(META.get('year') if isinstance(META, dict) else '')
+
+    def early_sources(movie, adapter):
+        with timed('adapter sources %s' % adapter.name):
+            try:
+                found = screened_sources(adapter, movie)
+                for source in found:
+                    source['adapter_name'] = source.get('adapter_name') or adapter.name
+                return adapter, found, None
+            except Exception as exc:  # noqa: BLE001
+                return adapter, [], exc
+
+    def early_start(adapter, found):
+        for movie in found:
+            try:
+                if normalize_title(movie.get('title', '')) != early_title:
+                    continue
+                movie_year = _year(movie.get('year'))
+                if early_year and movie_year and abs(int(movie_year) - int(early_year)) > 1:
+                    continue
+                key = (movie.get('adapter_id'), movie.get('url'))
+                if key not in early:
+                    early[key] = early_pool.submit(early_sources, movie, adapter)
+            except Exception:  # noqa: BLE001 - a csővezeték hibája ne akadályozza a keresést
+                pass
+
     def search_one(adapter):
         with timed('adapter search %s' % adapter.name):
             try:
@@ -440,13 +486,27 @@ def add_adapter_hosts(title, path):
     try:
         update_source_progress(progress, 5, 'minden forrás', 0, total_adapters, counts, 'FORRÁSKERESÉS')
         done = 0
+        limit, started_loop = search_time_limit(), time.time()
+        last_progress = started_loop      # utolsó adapter-befejezés: a korlát az elakadt, nem a lassú adaptert zárja le
         pool = ThreadPoolExecutor(max_workers=max(1, total_adapters))
         try:
             futures = [pool.submit(search_one, adapter) for adapter in ADAPTERS]
             pending = set(futures)
             while pending and not cancelled:
+                now_t = time.time()
+                if limit and any(found_counts.values()) and (now_t - last_progress > limit
+                                                             or now_t - started_loop > limit * 2.5):
+                    for adapter in ADAPTERS:
+                        if adapter.name not in found_counts and not any(
+                                f.done() and f.result()[0] is adapter for f in futures):
+                            adapter_mark(progress, adapter.name, 'none', None, 'időkorlát')
+                    xbmc.log('%s search time limit (%ds): %d adapters left unfinished' % (
+                        ADDON_ID, limit, len([f for f in pending if not f.done()])), xbmc.LOGINFO)
+                    break
                 finished = {f for f in pending if f.done()}
                 pending -= finished
+                if finished:
+                    last_progress = time.time()
                 for fut in finished:
                     adapter, found, exc = fut.result()
                     done += 1
@@ -456,6 +516,7 @@ def add_adapter_hosts(title, path):
                         adapter_mark(progress, adapter.name, 'error')
                     else:
                         found_counts[adapter.name] = len(found)
+                        early_start(adapter, found)
                         if found:
                             adapter_mark(progress, adapter.name, 'wait', None, 'találat: %d film' % len(found))
                         else:
@@ -548,7 +609,7 @@ def add_adapter_hosts(title, path):
         def sources_one(movie, adapter):
             with timed('adapter sources %s' % adapter.name):
                 try:
-                    found = adapter.sources(movie) or []
+                    found = screened_sources(adapter, movie)
                     for source in found:
                         source['adapter_name'] = source.get('adapter_name') or adapter.name
                     return adapter, found, None
@@ -585,7 +646,8 @@ def add_adapter_hosts(title, path):
         try:
             pool = ThreadPoolExecutor(max_workers=max(1, len(tasks)))
             try:
-                futures = [pool.submit(sources_one, movie, adapter) for movie, adapter in tasks]
+                futures = [early.get((movie.get('adapter_id'), movie.get('url'))) or pool.submit(sources_one, movie, adapter)
+                           for movie, adapter in tasks]
                 pending, done, ingested = set(futures), 0, set()
                 while pending and not cancelled:
                     finished = {f for f in pending if f.done()}
@@ -610,6 +672,7 @@ def add_adapter_hosts(title, path):
         except Exception as exc:
             errors.append('Forráslista: %s' % exc)
             xbmc.log('%s progress/source error: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+    _stop_pool(early_pool)
     if sources and not cancelled:
         try:
             update_source_progress(progress, 100, 'kész: %d találat' % len(sources), 1, 1, counts, 'KÉSZ')
@@ -748,7 +811,7 @@ def autoplay_single(url):
     PlayMedia csak azután megy ki, hogy a Kodi elfoglaltság-ablaka bezárult. (Korábban a PlayMedia a mappa
     betöltése közben ment ki, a mappát pedig érvénytelenül zártuk: a két párhuzamos szkript versenye időnként
     lefagyasztotta a Kodit.)"""
-    item = xbmcgui.ListItem(label='[COLOR FF72D5C9]▶ Lejátszás[/COLOR]')
+    item = xbmcgui.ListItem(label='[COLOR FF72D5C9]» Lejátszás[/COLOR]')
     item.setProperty('IsPlayable', 'true')
     xbmcplugin.addDirectoryItem(HANDLE, url, item, False)
     xbmcplugin.endOfDirectory(HANDLE, succeeded=True)
@@ -764,6 +827,7 @@ def autoplay_single(url):
     return True
 
 
+EPISODE_CTX = None          # {'series','title'}: a megnyitott epizód (előzményhez), a dispatch állítja
 EPISODE_SEARCH = None       # {'series','season','episode'}: egy részhez a „Keresés a hostokon” sor
 
 
@@ -776,6 +840,34 @@ def _episode_search_row():
     item.setProperty('IsPlayable', 'false')
     xbmcplugin.addDirectoryItem(HANDLE, plugin_url('episode_hostsearch', series=info['series'], season=info['season'],
                                                    episode=info['episode'], title=info.get('title', '')), item, True)
+
+
+def _fold_title(text):
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(text or '').casefold())
+    return re.sub(r'[^a-z0-9]+', '', ''.join(c for c in text if not unicodedata.combining(c)))
+
+
+def alt_title_row(current_title, original, year='', path=''):
+    """Lista alján: „Keresés eredeti címmel” sor (külföldi címen futtatja újra az adapterkeresést)."""
+    original = (original or '').strip()
+    if not original or _fold_title(original) == _fold_title(current_title) or EPISODE_SEARCH:
+        return
+    item = xbmcgui.ListItem(label='[COLOR FF55C7C2]Keresés eredeti címmel: [B]%s[/B][/COLOR]' % original)
+    item.setProperty('IsPlayable', 'false')
+    try:
+        from .icons import icon_art
+        item.setArt(icon_art('search') or {})
+    except Exception:  # noqa: BLE001
+        pass
+    xbmcplugin.addDirectoryItem(HANDLE, plugin_url('alt_hostsearch', title=original, year=year or '', path=path or ''),
+                                item, True)
+
+
+def add_adapter_hosts(title, path):
+    # A külön „Keresés eredeti címmel” sor (alt_title_row) kikapcsolva: a webes videóhostok adapterei
+    # maguk is keresnek az eredeti címen (adapters.base.with_alt). Visszakapcsolás: alt_title_row hívása.
+    return _add_adapter_hosts(title, path)
 
 
 def render_host_rows(title, sources, cancelled=False, errors=None, respect_only_resolvable=True):
@@ -997,6 +1089,73 @@ _TRUST_TEXT = {
 }
 
 
+def _tokens(text):
+    text = unicodedata.normalize('NFKD', text or '').encode('ascii', 'ignore').decode('ascii').lower()
+    return set(t for t in re.findall(r'[a-z0-9]+', text) if len(t) >= 3 and not (len(t) == 4 and t.isdigit()))
+
+
+# --- YouTube-sorok ellenőrzése ----------------------------------------------------------------------------------
+# Egyes adapterek YouTube-hostot is adnak: ez lehet előzetes, jelenet, kritika vagy teljes feltöltés. A valódi cím
+# az oEmbed-ből kérhető (gyors, kulcs nélküli); előzetes/jelenet/stb. címet kidobunk, a többit megjelöljük.
+
+_YT_BAD = re.compile(r'(?i)\b(el[őo]zetes|trailer|teaser|jelenet|scene|clip|r[ée]szlet|fragment|featurette|making\s?of|'
+                     r'kulissza|interj[úu]|interview|reaction|review|kritika|bemutat[óo]|tv\s?spot|promo|soundtrack|'
+                     r'filmzene|magyarázat|elemz[ée]s|top\s?\d+|bakik|outtakes?)\b')
+_YT_FULL = re.compile(r'(?i)(teljes\s+film|full\s+movie|teljes\s+mozifilm|magyarul|magyar\s+szinkron|hungarian|online\s+film)')
+_YT_ID = re.compile(r'(?:v=|youtu\.be/|/embed/|/shorts/)([A-Za-z0-9_-]{11})')
+_YT_TITLES = {}
+
+
+def _is_youtube_host(host):
+    host = str(host or '').lower()
+    return 'youtube' in host or host == 'youtu.be' or host.endswith('.youtu.be')
+
+
+def _youtube_title(source):
+    """A YouTube-videó tényleges címe (oEmbed); '' ha nem sikerült lekérni."""
+    url = ' '.join(str(source.get(k) or '') for k in ('source_url', 'play_url', 'source_page_url'))
+    found = _YT_ID.search(url)
+    if not found:
+        return ''
+    video_id = found.group(1)
+    if video_id in _YT_TITLES:
+        return _YT_TITLES[video_id]
+    title = ''
+    try:
+        from .net import get_json
+        data, _final = get_json('https://www.youtube.com/oembed?format=json&url=' +
+                                'https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D' + video_id, timeout=6)
+        title = ' '.join(str((data or {}).get('title') or '').split())
+    except Exception:  # noqa: BLE001 - ellenőrzés nélkül is megmarad a sor
+        title = ''
+    _YT_TITLES[video_id] = title
+    return title
+
+
+def screen_youtube(found, movie_title):
+    """A YouTube-sorokat kiveszi a listából: a lejátszó nem tudja feloldani őket (előzetes/jelenet/más videó)."""
+    kept = [s for s in found if not _is_youtube_host(s.get('host'))]
+    if len(kept) != len(found):
+        xbmc.log('%s YouTube-sor kiszűrve: %d' % (ADDON_ID, len(found) - len(kept)), xbmc.LOGINFO)
+    return kept
+
+
+def screened_sources(adapter, movie):
+    found = adapter.sources(movie) or []
+    try:
+        return screen_youtube(found, movie.get('query') or movie.get('title') or '')
+    except Exception:  # noqa: BLE001
+        return found
+
+
+def title_mismatch(found, title):
+    """Igaz, ha a talált cím szavai közül a keresett cím szavainak kevesebb mint fele szerepel benne."""
+    want, have = _tokens(title), _tokens(found)
+    if not want or not have:
+        return False
+    return len(want & have) / float(len(want)) < 0.5
+
+
 def build_host_item(source, title, meta=None, stats=None):
     """Egy host-sor: host-ikon, színes minőség- és nyelvjelvény, adapter, megbízhatósági jel."""
     from . import visual
@@ -1009,6 +1168,17 @@ def build_host_item(source, title, meta=None, stats=None):
         quality_color(quality), quality, host, provider)
     if _TRUST_TEXT[trust][0]:
         label += '   ' + _TRUST_TEXT[trust][0]
+    found = _plain(source.get('found_title') or '').replace('[', '(').replace(']', ')')
+    note = source.get('yt_note')
+    if note:
+        tag = {'full': ('FF66CC88', 'TELJES FILM?'), 'unsure': ('FFE0A458', 'NEM BIZTOS, FILM-E'),
+               'unknown': ('FFE0A458', 'NEM ELLENŐRIZHETŐ')}.get(note, ('FFE0A458', '?'))
+        label += '   [COLOR %s][B](%s)[/B][/COLOR]' % (tag[0], tag[1])
+    if found:
+        # külső hostoknál: a ténylegesen talált videó eredeti címe (halvány szürke, dőlt) – látszik, miért azonosította
+        suspicious = title_mismatch(found, title)
+        label += '   [COLOR %s][I]%s%s[/I][/COLOR]' % ('FFE0A458' if suspicious else 'FF7C8794', '? ' if suspicious else '',
+                                                     found if len(found) <= 70 else found[:67] + '...')
     item = xbmcgui.ListItem(label=label, label2=language_badge(source))
     lang_rank = source_language_rank(source)
     lang_color = {0: 'FF66CC88', 1: 'FF9AA6B2', 2: 'FF77B5FF', 3: 'FFFFB86C'}.get(lang_rank, 'FF9AA6B2')
@@ -1021,6 +1191,10 @@ def build_host_item(source, title, meta=None, stats=None):
             '[COLOR %s]Nyelv:[/COLOR] [COLOR %s][B]%s[/B][/COLOR] [COLOR FF6B7787](a forrásoldal szerint)[/COLOR]' % (
                 muted, lang_color, _plain(source_details_text(source)) or 'nincs megadva'),
             '[COLOR %s]Megbízhatóság:[/COLOR] [COLOR %s]%s[/COLOR]' % (muted, trust_color, _TRUST_TEXT[trust][1])]
+    if found:
+        plot.insert(1, '[COLOR %s]Talált cím:[/COLOR] [COLOR FFB8C2CC][I]%s[/I][/COLOR]' % (muted, found))
+        if title_mismatch(found, title):
+            plot.insert(2, '[COLOR FFE0A458]A talált cím eltér a keresettől: lehet, hogy nem ez a film.[/COLOR]')
     if meta.get('plot'):
         plot.append('')
         plot.append('[COLOR FFE6ECF2]%s[/COLOR]' % meta['plot'])
@@ -1357,6 +1531,13 @@ def play_sources(token, start_index):
                         item.setSubtitles(subtitles)
                         xbmc.log('%s %d subtitle track(s) passed to the player' % (ADDON_ID, len(subtitles)), xbmc.LOGINFO)
                     xbmcplugin.setResolvedUrl(HANDLE, True, item)
+                    try:
+                        ctx = queue.get('watch') or {}
+                        if ctx.get('series') and ctx.get('title'):
+                            from . import watch
+                            watch.touch(ctx['series'], ctx['title'], played=True)
+                    except Exception:  # noqa: BLE001
+                        pass
                     playing_notice(host, adapter_name, source, subtitles)
                     return
                 xbmc.log('%s resolved stream unavailable at row %d (%s / %s); continuing' % (ADDON_ID, index + 1, adapter_name, host), xbmc.LOGINFO)

@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from urllib.parse import quote, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, canonical_hostname
 from ..net import SourceUnavailable, get

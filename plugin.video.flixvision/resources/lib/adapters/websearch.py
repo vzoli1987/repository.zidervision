@@ -13,9 +13,9 @@ import re
 from html import unescape
 from urllib.parse import parse_qs, quote_plus, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
-from .base import Adapter
+from .base import Adapter, memoize_matches, alt_title, with_alt
 from .okru import EPISODE, JUNK, YEAR, _ascii, _score, _words, _year_of
 from .stb import quality_language
 from ..net import SourceUnavailable, get
@@ -84,10 +84,15 @@ def accept(item, words, year):
     years = {int(y) for y in YEAR.findall(item['title'])}
     if year and years and not any(abs(y - year) <= 1 for y in years):
         return False
+    if year and not years:      # a címben nincs évszám: a leírásban kell lennie, különben nem tudható, melyik film
+        snippet_years = {int(y) for y in YEAR.findall(item['snippet'])}
+        if not any(abs(y - year) <= 1 for y in snippet_years):
+            return False
     extra = [t for t in set(_words(item['title'])) - set(words) if t.isdigit() and len(t) <= 2 and t != '1']
     return not extra
 
 
+@memoize_matches()
 def matches(title, year):
     words = _words(title)
     if not words:
@@ -116,18 +121,20 @@ class WebSearchAdapter(Adapter):
 
     def search_with_meta(self, query, metadata):
         year = _year_of((metadata or {}).get('year'))
-        if not matches(query, year):
+        alt = alt_title(query, metadata)
+        if not with_alt(matches, query, alt, year):
             return []
         return [{'title': ' '.join(query.split()), 'year': str(year or ''), 'url': 'https://duckduckgo.com/?q=' + quote_plus(query),
                  'poster': '', 'plot': '', 'adapter_id': self.adapter_id, 'adapter_name': self.name,
-                 'query': query, 'want_year': year}]
+                 'query': query, 'want_alt': alt, 'want_year': year}]
 
     def sources(self, movie):
         query = movie.get('query') or movie.get('title') or ''
         rows = []
-        for item in matches(query, int(movie.get('want_year') or 0)):
+        for item in with_alt(matches, query, movie.get('want_alt') or '', int(movie.get('want_year') or 0)):
             quality, language = quality_language(item['title'])
-            rows.append({'host': item['host'], 'storage': '', 'quality': quality, 'language': language or 'HU',
+            rows.append({'found_title': item['title'],
+                         'host': item['host'], 'storage': '', 'quality': quality, 'language': language or 'HU',
                          'source_url': item['url'], 'play_url': '', 'adapter_name': self.name, 'adapter_id': self.adapter_id})
         return rows
 

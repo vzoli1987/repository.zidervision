@@ -12,11 +12,11 @@ import re
 from html import unescape
 from urllib.parse import quote
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
-from .base import Adapter
+from .base import Adapter, memoize_matches, alt_title, with_alt
 from .indavideo import _minutes
-from .okru import _score, _words, _year_of, accept
+from .okru import _score, _words, _year_of, accept, _runtime_of
 from .stb import quality_language
 from ..net import SourceUnavailable, get
 
@@ -59,7 +59,8 @@ def _page(query):
     return parse_page(body)
 
 
-def matches(title, year):
+@memoize_matches()
+def matches(title, year, runtime=0):
     words = _words(title)
     if not words:
         return []
@@ -68,7 +69,7 @@ def matches(title, year):
     except SourceUnavailable as exc:
         _log('a keresés nem sikerült (%s): %s' % (title, exc))
         return []
-    kept = [item for item in items if accept(item['title'], item['minutes'], words, year)]
+    kept = [item for item in items if accept(item['title'], item['minutes'], words, year, runtime)]
     kept.sort(key=lambda it: -_score(it['title']))
     _log('keresés „%s”%s: %d találat, %d egyezik' % (title, ' (%s)' % year if year else '', len(items), len(kept)))
     return kept[:MAX_ROWS]
@@ -83,18 +84,21 @@ class VideaAdapter(Adapter):
 
     def search_with_meta(self, query, metadata):
         year = _year_of((metadata or {}).get('year'))
-        if not matches(query, year):
+        alt = alt_title(query, metadata)
+        runtime = _runtime_of(metadata)
+        if not with_alt(matches, query, alt, year, runtime):
             return []
         return [{'title': ' '.join(query.split()), 'year': str(year or ''), 'url': BASE + '/kereses/' + quote(query),
                  'poster': '', 'plot': '', 'adapter_id': self.adapter_id, 'adapter_name': self.name,
-                 'query': query, 'want_year': year}]
+                 'query': query, 'want_alt': alt, 'want_year': year, 'want_runtime': runtime}]
 
     def sources(self, movie):
         query = movie.get('query') or movie.get('title') or ''
         rows = []
-        for item in matches(query, int(movie.get('want_year') or 0)):
+        for item in with_alt(matches, query, movie.get('want_alt') or '', int(movie.get('want_year') or 0), int(movie.get('want_runtime') or 0)):
             quality, language = quality_language(item['title'])
-            rows.append({'host': 'videa.hu', 'storage': '', 'quality': quality, 'language': language,
+            rows.append({'found_title': item['title'],
+                         'host': 'videa.hu', 'storage': '', 'quality': quality, 'language': language,
                          'source_url': item['id'], 'play_url': '', 'adapter_name': self.name,
                          'adapter_id': self.adapter_id})
         return rows

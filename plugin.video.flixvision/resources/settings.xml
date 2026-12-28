@@ -27,6 +27,11 @@
             <popup>false</popup>
           </control>
         </setting>
+        <setting id="fetch_meta" type="boolean" label="30103">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="meta_limit" type="integer" label="30104">
           <level>0</level>
           <default>10</default>
@@ -34,6 +39,37 @@
             <minimum>0</minimum>
             <step>1</step>
             <maximum>40</maximum>
+          </constraints>
+          <control type="slider" format="integer">
+            <popup>false</popup>
+          </control>
+        </setting>
+        <setting id="tv_no_meta" type="boolean" label="30174">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="clear_cache" type="action" label="30106">
+          <level>0</level>
+          <data>RunPlugin(plugin://plugin.video.flixvision/?action=clear_cache)</data>
+          <control type="button" format="action"/>
+        </setting>
+      </group>
+    </category>
+    <category id="playback" label="30170">
+      <group id="1">
+        <setting id="low_end" type="boolean" label="30171">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="search_timeout" type="integer" label="30175">
+          <level>0</level>
+          <default>0</default>
+          <constraints>
+            <minimum>0</minimum>
+            <step>2</step>
+            <maximum>60</maximum>
           </constraints>
           <control type="slider" format="integer">
             <popup>false</popup>
@@ -63,25 +99,6 @@
           <default>true</default>
           <control type="toggle"/>
         </setting>
-        <setting id="fetch_meta" type="boolean" label="30103">
-          <level>0</level>
-          <default>true</default>
-          <control type="toggle"/>
-        </setting>
-        <setting id="clear_cache" type="action" label="30106">
-          <level>0</level>
-          <data>RunPlugin(plugin://plugin.video.flixvision/?action=clear_cache)</data>
-          <control type="button" format="action"/>
-        </setting>
-        <setting id="debug" type="boolean" label="30102">
-          <level>0</level>
-          <default>false</default>
-          <control type="toggle"/>
-        </setting>
-      </group>
-    </category>
-    <category id="sources" label="32000">
-      <group id="sources" label="32000">
         <setting id="blocked_hosts" type="string" label="32001" help="32002">
           <level>0</level>
           <default>luluvdo.com,lulustream.com</default>
@@ -91,6 +108,31 @@
           <control type="edit" format="string">
             <heading>32001</heading>
           </control>
+        </setting>
+      </group>
+    </category>
+    <category id="adult" label="30172">
+      <group id="1">
+        <setting id="adult_enabled" type="boolean" label="32003">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="adult_pin" type="string" label="30160">
+          <level>0</level>
+          <control type="edit" format="string">
+            <heading>30160</heading>
+            <hidden>true</hidden>
+          </control>
+        </setting>
+      </group>
+    </category>
+    <category id="advanced" label="30173">
+      <group id="1">
+        <setting id="debug" type="boolean" label="30102">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
         </setting>
       </group>
     </category>

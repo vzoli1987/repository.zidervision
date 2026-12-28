@@ -2,6 +2,26 @@
 """FLiX ViSiON: unified Mafab.hu and Mozipremierek.hu Kodi 21 plugin."""
 from __future__ import absolute_import
 
+import time as _time
+import builtins as _bi
+_T0 = _time.time()
+_IMPORTS, _DEPTH, _ORIG_IMPORT = [], [0], _bi.__import__
+
+
+def _timed_import(name, *args, **kwargs):
+    depth = _DEPTH[0]
+    _DEPTH[0] += 1
+    started = _time.time()
+    try:
+        return _ORIG_IMPORT(name, *args, **kwargs)
+    finally:
+        _DEPTH[0] -= 1
+        took = int((_time.time() - started) * 1000)
+        if took >= 120:
+            _IMPORTS.append((took, depth, name))
+
+
+_bi.__import__ = _timed_import
 import datetime
 import json
 import os
@@ -20,6 +40,8 @@ import xbmcvfs
 from resources import mafab_app
 from resources.lib.aggregator import group_movies, load_group, load_groups, save_groups
 from resources.lib import hosts
+from resources.lib import searchmem
+from resources.lib import busy
 from resources.lib import mozi_genres
 from resources.lib.icons import icon_art, icon_name
 from resources.lib.adapters import sorozat_cc
@@ -94,6 +116,70 @@ from resources.lib.scraper import BASE as MAFAB_BASE, STATIC_MENU, is_placeholde
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo('id')
+
+LISTING_TTL = 3 * 3600      # évad-/epizódlista gyorsítótára: visszalépéskor ne töltsön le és elemezzen újra
+
+
+_VERSION_TAG = []
+
+
+def _version_tag():
+    """A bővítmény verziója: frissítés után a régi gyorsítótár-bejegyzések ne éljenek tovább."""
+    if not _VERSION_TAG:
+        try:
+            _VERSION_TAG.append(xbmcaddon.Addon().getAddonInfo('version'))
+        except Exception:  # noqa: BLE001
+            _VERSION_TAG.append('0')
+    return _VERSION_TAG[0]
+
+
+def _cached_listing(func, tag, ttl=LISTING_TTL):
+    """Az évad- és epizódlisták (elemzett, JSON) eredményét a profil SQLite-gyorsítótárában őrzi; üres találatot nem."""
+    import hashlib
+
+    def wrapper(*args, **kwargs):
+        plain = [a for a in args if not callable(a)]
+        plain_kw = sorted((k, v) for k, v in kwargs.items() if not callable(v))
+        key = 'lst:%s:%s' % (tag, hashlib.md5(repr((_version_tag(), plain, plain_kw)).encode('utf-8')).hexdigest())
+        db = None
+        try:
+            db = hosts._db()
+            cached = db.get_json(key, ttl) if db is not None else None
+            if isinstance(cached, list) and cached:
+                return cached
+        except Exception:  # noqa: BLE001
+            db = None
+        value = func(*args, **kwargs)
+        try:
+            if db is not None and isinstance(value, list) and value:
+                db.set_json(key, value)
+        except Exception:  # noqa: BLE001
+            pass
+        return value
+    wrapper.__name__ = getattr(func, '__name__', 'listing')
+    return wrapper
+
+
+for _name in ('filmezek', 'srzt', 'refilmek', 'hdmozi', 'jobbmintatv', 'sorozat365', 'filmihu', 'mozipont'):
+    for _what in ('seasons', 'episodes'):
+        _full = '%s_get_%s' % (_name, _what)
+        if _full in globals():
+            globals()[_full] = _cached_listing(globals()[_full], _full)
+get_episodes = _cached_listing(get_episodes, 'film_sites_get_episodes')
+SOURCES_TTL = 30 * 60       # epizód-forráslista (host-oldal URL-ek, nem feloldott stream): lejátszás utáni visszalépéskor ne kérje le újra
+for _name in ('filmezek', 'srzt', 'refilmek', 'hdmozi', 'jobbmintatv', 'sorozat365', 'filmihu', 'mozipont'):
+    _full = '%s_get_episode_sources' % _name
+    if _full in globals():
+        globals()[_full] = _cached_listing(globals()[_full], _full, SOURCES_TTL)
+sorozat_cc.get_episode_sources = _cached_listing(sorozat_cc.get_episode_sources, 'sorozatcc_sources', SOURCES_TTL)
+sorozat_cc.get_seasons = _cached_listing(sorozat_cc.get_seasons, 'sorozatcc_seasons')
+sorozat_cc.get_episodes = _cached_listing(sorozat_cc.get_episodes, 'sorozatcc_episodes2')
+for _what in ('seasons', 'episodes'):
+    try:
+        setattr(dmdamedia_adapter, 'get_' + _what, _cached_listing(getattr(dmdamedia_adapter, 'get_' + _what),
+                                                                    'dmdamedia_' + _what))
+    except Exception:  # noqa: BLE001
+        pass
 ADDON_NAME = ADDON.getAddonInfo('name') or 'FLiX ViSiON'
 HANDLE = int(sys.argv[1])
 PLUGIN_BASE = sys.argv[0]
@@ -209,9 +295,62 @@ def add_root_folder(label, action, app='', plot='', icon='', **params):
     xbmcplugin.addDirectoryItem(HANDLE, plugin_url(action, app=app, **params), item, True)
 
 
+_EP_CACHE = {}
+_EP_STATE = {'index': 0, 'focus': -1}
+
+
+def add_episode_item(target, item, is_folder=True):
+    """Epizód-sor hozzáadása; ha a sorozatból már nyitottál/néztél részt, jelölőt kap (✔ megnézve, ● megnyitva,
+    ▶ itt tartasz). Más típusú sorokat változatlanul ad hozzá."""
+    try:
+        query = dict(parse_qsl(str(target).split('?', 1)[1])) if '?' in str(target) else {}
+        action = query.get('action', '')
+        series, title = query.get('series', ''), query.get('title', '')
+        if action.endswith('_episode') and series and title:
+            from resources.lib import watch
+            cache = _EP_CACHE.get(series)
+            if cache is None:
+                cache = _EP_CACHE[series] = watch.info(series)
+            label, played, is_last = watch.decorate(item.getLabel(), series, title, cache)
+            if label != item.getLabel():
+                item.setLabel(label)
+                try:
+                    if played:
+                        item.getVideoInfoTag().setPlaycount(1)
+                except (AttributeError, TypeError):
+                    pass
+            if is_last:
+                _EP_STATE['focus'] = _EP_STATE['index']
+            _EP_STATE['index'] += 1
+    except Exception as exc:  # noqa: BLE001
+        xbmc.log('[%s] epizód-jelölés nem sikerült: %s' % (ADDON_ID, exc), xbmc.LOGDEBUG)
+    xbmcplugin.addDirectoryItem(HANDLE, target, item, is_folder)
+
+
+def _focus_last_episode():
+    """A lista megnyitásakor az „itt tartasz” részre ugrik a fókusz (ha van ilyen)."""
+    index = _EP_STATE.get('focus', -1)
+    if index < 0:
+        return
+    try:
+        monitor = xbmc.Monitor()
+        for _ in range(30):
+            if monitor.waitForAbort(0.1):
+                return
+            cid = xbmc.getInfoLabel('System.CurrentControlID')
+            if cid and cid.isdigit() and xbmc.getCondVisibility('Container.NumItems') and \
+                    xbmc.getCondVisibility('!Window.IsActive(busydialog)'):
+                xbmc.executebuiltin('SetFocus(%s,%d,absolute)' % (cid, index + 1))
+                return
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def finish(content='files', succeeded=True, cache_to_disc=True):
     xbmcplugin.setContent(HANDLE, content)
     xbmcplugin.endOfDirectory(HANDLE, succeeded=succeeded, cacheToDisc=cache_to_disc)
+    if content == 'episodes' and succeeded:
+        _focus_last_episode()
 
 
 def show_root():
@@ -227,8 +366,59 @@ def show_root():
                     plot='Mafab-szűrő: műfaj, értékelés, korhatár, évek, ország, szolgáltató, kulcsszó; film, sorozat vagy mindkettő.')
     add_root_folder('[COLOR FFE8A0BF][B]SZÍNÉSZEK, RENDEZŐK[/B][/COLOR]', 'people_menu', app='mafab',
                     plot='Keresés színész vagy rendező nevére, népszerű személyek, születésnapok; a személyhez tartozó filmek listája.')
+    if ADDON.getSettingBool('adult_enabled'):      # alapból rejtett: Beállítások > Felnőtt (18+)
+        add_root_folder('[COLOR FFE76F51][B]+18[/B][/COLOR]', 'adult_menu', icon='adult',
+                        plot='Felnőtt tartalom (18 év felett): Mafab 18+ és erotikus listák, valamint a gépre telepített felnőtt bővítményeid. Opcionális PIN a beállításokban.')
     add_root_folder('[COLOR FFD9B15F][B]TV MŰSOR[/B][/COLOR]', 'tv_days', app='mafab',
                     plot='Mai és következő napok tévéműsora: csak filmek és sorozatok, FILM / SOROZAT jelöléssel.')
+    finish('files')
+
+
+ADULT_ADDONS = ()      # a felnőtt-oldalak be vannak építve: resources/lib/adult_sites.py (külső addon nincs)
+ADULT_MAFAB = 'https://www.mafab.hu/filmek/filmek/1/?type_series=0&type_movies=1'
+
+
+def _adult_pin_ok():
+    """Ha a beállításokban van 18+ PIN, kérje; üres PIN = nincs kérés. Hibás PIN: üres lista."""
+    pin = (ADDON.getSetting('adult_pin') or '').strip()
+    if not pin:
+        return True
+    typed = xbmcgui.Dialog().input('18+ PIN', type=xbmcgui.INPUT_NUMERIC, option=xbmcgui.ALPHANUM_HIDE_INPUT)
+    if typed == pin:
+        return True
+    if typed:
+        xbmcgui.Dialog().notification(ADDON_NAME, 'Hibás PIN.', xbmcgui.NOTIFICATION_WARNING, 3000)
+    return False
+
+
+def show_adult_menu():
+    """+18: Mafab 18+/erotikus listák és a gépre telepített felnőtt bővítmények (megnyitás, belépési adatokhoz nem nyúlunk)."""
+    if not _adult_pin_ok():
+        finish('files', succeeded=False)
+        return
+    add_root_folder('[COLOR FFE76F51][B]Mafab: 18+ korhatárú filmek[/B][/COLOR]', 'list', app='mafab',
+                    url=ADULT_MAFAB + '&age=18', kind='film', icon='adult')
+    add_root_folder('[COLOR FFE76F51][B]Mafab: erotikus filmek[/B][/COLOR]', 'list', app='mafab',
+                    url=ADULT_MAFAB + '&genre=2916', kind='film', icon='adult')
+    add_root_folder('[COLOR FFE76F51][B]Mafab: erotikus sorozatok[/B][/COLOR]', 'list', app='mafab',
+                    url='https://www.mafab.hu/sorozatok/sorozatok/1/?type_series=1&type_movies=0&genre=2916', kind='series', icon='adult')
+    from resources.lib import adult_sites
+    for site in adult_sites.SITES:
+        add_root_folder('[COLOR FFD9B15F][B]%s[/B][/COLOR]' % site.name, 'adult_site', site=site.id, kind='menu', icon='adult',
+                        plot='Beépített felnőtt-oldal: kategóriák, keresés, lejátszás.')
+    for addon_id in ADULT_ADDONS:
+        if not xbmc.getCondVisibility('System.HasAddon(%s)' % addon_id):
+            continue
+        try:
+            other = xbmcaddon.Addon(addon_id)
+            name, icon = other.getAddonInfo('name'), other.getAddonInfo('icon')
+        except Exception:  # noqa: BLE001
+            name, icon = addon_id, ''
+        item = xbmcgui.ListItem(label='[COLOR FFD9B15F][B]%s[/B][/COLOR]' % name)
+        if icon:
+            item.setArt({'icon': icon, 'thumb': icon})
+        item.setProperty('IsPlayable', 'false')
+        xbmcplugin.addDirectoryItem(HANDLE, 'plugin://%s/' % addon_id, item, True)
     finish('files')
 
 
@@ -236,6 +426,8 @@ def show_films_menu():
     add_root_folder('[COLOR FF72D5C9][B]Friss és népszerű filmek[/B][/COLOR]', 'catalog_feed', feed='fresh', part='mozi')
     add_root_folder('[COLOR FFD9B15F][B]Mozis premierek[/B][/COLOR]', 'catalog_feed', feed='cinema')
     add_root_folder('[COLOR FF77D8E8][B]Streaming[/B][/COLOR]', 'streaming_menu')
+    add_root_folder('[COLOR FFE76F51][B]Magyar filmek[/B][/COLOR]', 'hu_menu', app='mafab',
+                    plot='Magyar gyártású filmek a Mafab országszűrője alapján: legjobbra értékeltek, korszakok, műfajok. (Koprodukciók is szerepelhetnek.)')
     add_root_folder('Műfajok', 'genres_menu')
     add_root_folder('Megjelenési évek', 'film_years_menu')
     add_root_folder('Keresés', 'catalog_search_prompt', kind='film')
@@ -275,12 +467,32 @@ def show_genres_menu():
         xbmc.log('[%s] genre list failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
         genres = []
     if not genres:
-        xbmcgui.Dialog().notification(ADDON_NAME, 'A műfajlista most nem érhető el.', xbmcgui.NOTIFICATION_WARNING, 4000)
-        finish('files', succeeded=False)
+        xbmcgui.Dialog().notification(ADDON_NAME, 'A mozis műfajlista most nem érhető el.', xbmcgui.NOTIFICATION_WARNING, 4000)
+        if not ADDON.getSetting('adult_pin'):
+            _add_erotic_genre()
+        _add_all_genres()
+        finish('files')
         return
+    erotic_done = bool(ADDON.getSetting('adult_pin'))      # PIN esetén az erotikus csak a +18 menüben érhető el
     for slug, label in genres:
+        if not erotic_done and label.casefold() > 'erotikus':
+            _add_erotic_genre()
+            erotic_done = True
         add_root_folder(label, 'genre_parts', slug=slug, gname=label)
+    if not erotic_done:
+        _add_erotic_genre()
+    _add_all_genres()
     finish('files')
+
+
+def _add_all_genres():
+    add_root_folder('[COLOR FF66CC88][B]Minden műfaj (Mafab: erotikus, életrajzi, road movie...)[/B][/COLOR]', 'genre_menu', app='mafab',
+                    kind='film', plot='A Mafab teljes műfajlistája; a lista a Mafab filmjeit mutatja, nem csak a mozis és streaming premiereket.')
+
+
+def _add_erotic_genre():
+    """Az Erotikus lista csak a +18 menüben van (ott PIN védi); a hétköznapi műfajlistába nem kerül be."""
+    return
 
 
 def show_genre_parts(slug, gname=''):
@@ -399,6 +611,8 @@ def show_site_catalog_menu(kind='movies'):
 def show_series_menu():
     add_root_folder('[COLOR FFBF8FFF][B]Friss és népszerű sorozatok[/B][/COLOR]',
                     'mafab_categories', kind='series')
+    add_root_folder('[COLOR FFE76F51][B]Magyar sorozatok[/B][/COLOR]', 'hu_menu', app='mafab', section='series',
+                    plot='Magyar gyártású sorozatok a Mafab országszűrője alapján.')
     add_root_folder('Streaming szolgáltatók', 'providers', app='mafab', only='series')
     add_root_folder('Keresés', 'catalog_search_prompt', kind='series')
     finish('files')
@@ -417,7 +631,7 @@ def show_series_streaming_menu():
 def show_series_search_menu():
     add_root_folder('Keresés a Mafab.hu sorozataiban',
                     'catalog_search_prompt', kind='series')
-    add_root_folder('Keresés a Mafab.hu sorozatai között', 'search', app='mafab')
+    add_root_folder('Keresés a Mafab.hu sorozatai között', 'search', app='mafab', n=searchmem.nonce())
     add_root_folder('További keresés és kategóriák', 'mafab_root', app='mafab')
     finish('files')
 
@@ -674,6 +888,17 @@ def _add_catalog_card(group, token, kind='film'):
         art['fanart'] = group['poster']
     item.setArt(art)
     item.setProperty('IsPlayable', 'false')
+    if kind != 'series':
+        mafab_src = next((src for src in (group.get('movies') or []) if src.get('adapter_id') == 'catalog-mafab'), None)
+        murl = (mafab_src or {}).get('url', '')
+        ctx = []
+        if murl:
+            ctx.append(('Keresés eredeti (külföldi) címmel', 'Container.Update(%s)' % plugin_url(
+                'alt_hostsearch', url=murl, year=year)))
+        ctx.append(('Keresés más címmel…', 'Container.Update(%s)' % plugin_url(
+            'alt_hostsearch', url=murl, year=year, manual='1', title='' if murl else title,
+            path=group.get('id', ''))))
+        item.addContextMenuItems(ctx)
     xbmc.log('[%s] shared catalog ListItem title=%s plot_set=%s poster_set=%s fanart_set=%s' % (
         ADDON_ID, title, bool(plot), bool(group.get('poster')),
         bool(group.get('fanart') or group.get('poster'))), xbmc.LOGDEBUG)
@@ -1085,7 +1310,7 @@ def catalog_search_prompt(kind='film'):
     if not history:
         catalog_search_new(kind)
         return
-    add_root_folder('[COLOR FF72D5C9][B]Új keresés…[/B][/COLOR]', 'catalog_search_new', kind=kind)
+    add_root_folder('[COLOR FF72D5C9][B]Új keresés…[/B][/COLOR]', 'catalog_search_new', kind=kind, n=searchmem.nonce())
     for query in history:
         item = xbmcgui.ListItem(label=query)
         item.setArt(dict(addon_art(), **icon_art('history')))
@@ -1096,11 +1321,15 @@ def catalog_search_prompt(kind='film'):
     finish('files', cache_to_disc=False)
 
 
-def catalog_search_new(kind='film'):
+def catalog_search_new(kind='film', n=None):
     label = 'Keresés a Mafab sorozatkatalógusában' if kind == 'series' else \
         'Közös keresés a filmkatalógusokban'
-    query = xbmcgui.Dialog().input(label, type=xbmcgui.INPUT_ALPHANUM)
-    query = (query or '').strip()
+    query = searchmem.recall('cat' + kind, n)
+    if not query:
+        query = xbmcgui.Dialog().input(label, type=xbmcgui.INPUT_ALPHANUM)
+        query = (query or '').strip()
+        if query:
+            searchmem.remember('cat' + kind, n, query)
     if query:
         # Közvetlenül jelenítjük meg az eredményt: egy lezáratlan mappából indított
         # Container.Update-et a Kodi 21 hibásnak veszi, és üres listával visszalép.
@@ -1204,8 +1433,31 @@ def _series_source_title_keys(site_id, entry):
     return get_series_title_keys(site_id, entry.get('url', ''), entry.get('title') or '')
 
 
+def _series_bg_fallback():
+    """Régi (háttér) folyamatjelző; a make_search_progress create()-et hív rajta, a konstruktor már létrehozta."""
+    class _Bg(mozi_app.BackgroundProgress):
+        def create(self, *args, **kwargs):
+            pass
+    return _Bg('FLiX ViSiON · SOROZATFORRÁSOK', 'Mafab címadatok és eredeti cím betöltése...')
+
+
+def _completed_ticking(futures, tick=None, interval=0.25):
+    """as_completed, de várakozás közben is időnként hívja a tick()-et (a vizuális ablak animációjához)."""
+    from concurrent.futures import wait, FIRST_COMPLETED
+    pending = set(futures)
+    while pending:
+        done, pending = wait(pending, timeout=interval if tick else None, return_when=FIRST_COMPLETED)
+        if tick:
+            try:
+                tick()
+            except Exception:  # noqa: BLE001
+                pass
+        for future in done:
+            yield future
+
+
 def _find_supplemental_series_sources(group, original_title='', progress_callback=None,
-                                      expected_imdb_id=''):
+                                      expected_imdb_id='', site_callback=None, tick=None):
     """Find exact title/alias matches on supported sites without adding catalog rows."""
     titles = [group.get('title') or '']
     for source in group.get('movies') or []:
@@ -1232,7 +1484,8 @@ def _find_supplemental_series_sources(group, original_title='', progress_callbac
         with ThreadPoolExecutor(max_workers=min(4, len(search_jobs))) as pool:
             futures = {pool.submit(_search_series_source, site_id, query): (site_id, query)
                        for site_id, query in search_jobs}
-            for future in as_completed(futures):
+            site_hits = {}
+            for future in _completed_ticking(futures, tick):
                 site_id, query = futures[future]
                 try:
                     records = future.result() or []
@@ -1241,6 +1494,13 @@ def _find_supplemental_series_sources(group, original_title='', progress_callbac
                              (ADDON_ID, SERIES_SOURCE_CONFIGS[site_id]['name'], exc), xbmc.LOGWARNING)
                     records = []
                 completed += 1
+                if site_callback:
+                    site_hits[site_id] = site_hits.get(site_id, 0) + len(records)
+                    try:
+                        site_callback(SERIES_SOURCE_CONFIGS[site_id]['name'], site_hits[site_id],
+                                      completed, len(search_jobs))
+                    except Exception:  # noqa: BLE001
+                        pass
                 if progress_callback:
                     percent = 25 + int(40 * completed / len(search_jobs))
                     progress_callback(percent, '%s · „%s” keresése: %d oldal' %
@@ -1276,7 +1536,7 @@ def _find_supplemental_series_sources(group, original_title='', progress_callbac
         with ThreadPoolExecutor(max_workers=min(6, len(detail_jobs))) as pool:
             futures = {pool.submit(_series_source_title_keys, site_id, entry): (site_id, entry)
                        for site_id, entry in detail_jobs}
-            for future in as_completed(futures):
+            for future in _completed_ticking(futures, tick):
                 site_id, entry = futures[future]
                 candidate_imdb = str(entry.get('imdb_id') or '').strip().lower()
                 if (site_id == DMDAMEDIA_SITE_ID and expected_imdb_id and candidate_imdb
@@ -1343,24 +1603,51 @@ def catalog_group(token, group_id, kind='film'):
         mafab_source = next((source for source in source_records
                              if source.get('adapter_id') == 'catalog-mafab'), None)
         if mafab_source:
-            progress = mozi_app.BackgroundProgress('FLiX ViSiON · SOROZATFORRÁSOK',
-                                                    'Mafab címadatok és eredeti cím betöltése...')
+            murl = mafab_source.get('url', '')
             try:
-                progress.update(12, 'Mafab eredeti cím és adatlap-metaadat ellenőrzése...')
-                try:
-                    scraper = mafab_app.make_scraper()
-                    metadata_by_url[mafab_source.get('url', '')] = \
-                        scraper.get_meta(mafab_source.get('url', '')) or {}
-                except Exception as exc:
-                    metadata_by_url[mafab_source.get('url', '')] = {}
-                    xbmc.log('[%s] Mafab series metadata unavailable: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
-                original_title = (metadata_by_url.get(mafab_source.get('url', '')) or {}).get('originaltitle', '')
-                expected_imdb_id = (metadata_by_url.get(mafab_source.get('url', '')) or {}).get('imdbnumber', '')
+                scraper = mafab_app.make_scraper()
+                metadata_by_url[murl] = scraper.get_meta(murl) or {}
+            except Exception as exc:
+                metadata_by_url[murl] = {}
+                xbmc.log('[%s] Mafab series metadata unavailable: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            smeta = metadata_by_url.get(murl) or {}
+            original_title = smeta.get('originaltitle', '')
+            expected_imdb_id = smeta.get('imdbnumber', '')
+            s_title = group.get('title') or mafab_source.get('title') or ''
+            s_year = str(group.get('year') or mafab_source.get('year') or '')
+            s_poster = str(smeta.get('poster') or mafab_source.get('poster') or group.get('poster') or '')
+            # A film-hostkereső vizuális ablaka a sorozatforrás-keresésnél is: szereplők, plakát, háttérképek.
+            hosts.META = dict(smeta, title=s_title, year=s_year, poster=s_poster, mafab_url=murl,
+                              plot=smeta.get('plot') or group.get('plot') or '')
+            from resources.lib import visual
+            progress = visual.make_search_progress(
+                'SOROZATFORRÁSOK  |  %s' % s_title, 'Mafab- és eredeti cím keresése a sorozatoldalakon...',
+                title=s_title, year=s_year, poster=s_poster, fanart=str(smeta.get('fanart') or ''),
+                fallback=_series_bg_fallback)
+            fancy = isinstance(progress, visual.VisualProgress)
+            site_names = [cfg['name'] for cfg in SERIES_SOURCE_CONFIGS.values()]
+            if fancy:
+                progress.set_adapters(site_names)
+                for name in site_names:
+                    progress.adapter_mark(name, 'busy')
+
+            def _site_done(name, hits, done_jobs, total_jobs):
+                if not fancy:
+                    return
+                progress.adapter_mark(name, 'done' if hits else 'none', hits or None,
+                                      note=('%d találat' % hits) if hits else '')
+                progress.set_state(25 + int(40 * done_jobs / max(1, total_jobs)), name, done_jobs, total_jobs,
+                                   {}, 'SOROZATFORRÁS-KERESÉS')
+
+            try:
                 progress.update(22, 'Mafab- és eredeti cím keresése a támogatott sorozatoldalakon...')
                 source_records.extend(_find_supplemental_series_sources(
                     group, original_title, progress_callback=progress.update,
-                    expected_imdb_id=expected_imdb_id))
+                    expected_imdb_id=expected_imdb_id, site_callback=_site_done,
+                    tick=progress.iscanceled if fancy else None))
                 progress.update(96, 'Pontos cím- és alias-egyezésű források előkészítése...')
+                if fancy:
+                    progress.set_state(100, 'kész', len(site_names), len(site_names), {}, 'KÉSZ')
             finally:
                 progress.close()
 
@@ -1461,7 +1748,7 @@ def catalog_group(token, group_id, kind='film'):
         else:
             target = plugin_url('film', app='mafab', url=source.get('url', ''),
                                 title=title, year=year, kind=kind)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     finish('tvshows' if kind == 'series' else 'movies')
 
 
@@ -1562,7 +1849,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('sorozatcc_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a Sorozat.cc-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1607,7 +1894,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('dmdamedia_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a DmdaMedia-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1652,7 +1939,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('filmezek_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a FILMEZEK-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1697,7 +1984,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('mozipont_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a MOZIPONT-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1742,7 +2029,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('refilmek_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a REFILMEK-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1787,7 +2074,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('hdmozi_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a HDMOZI-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1832,7 +2119,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('jobbmintatv_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a JOBBMINTATV-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1877,7 +2164,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('sorozat365_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a SOROZAT365-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1922,7 +2209,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('filmihu_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a FILMI.HU-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -1967,7 +2254,7 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('srzt_season', season_url=season.get('url', ''),
                                 season=season.get('season', ''), title=title, year=year,
                                 plot=plot, poster=poster)
-            xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+            add_episode_item(target, item, True)
         if not seasons:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Nem található évad ezen a Sorozat.eu-adatlapon.',
                                           xbmcgui.NOTIFICATION_WARNING, 5000)
@@ -2010,11 +2297,25 @@ def series_site(site_id, url, title='', year='', plot='', poster=''):
             target = plugin_url('series_episode', site_id=site_id, episode_url=episode.get('url', ''),
                                 title=episode_title, series=title, year=year, plot=plot, poster=poster,
                                 mozis='1' if episode.get('mozis') else '0')
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, is_sorozatcc)
+        add_episode_item(target, item, is_sorozatcc)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Nem sikerült epizódokat kinyerni erről az adatlapról.',
                                       xbmcgui.NOTIFICATION_WARNING, 5000)
     finish('episodes', cache_to_disc=False)
+
+
+def _minutes(text):
+    """„45 perc” / „1:05” / „52” jellegű hossz → egész perc (0, ha nem értelmezhető)."""
+    import re as _re
+    text = str(text or '').strip()
+    m = _re.match(r'^(\d+):(\d{2})(?::\d{2})?$', text)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2))
+    m = _re.search(r'(\d+)\s*(?:h|ó)\D*(\d+)?', text)
+    if m and ('ó' in text or 'h' in text):
+        return int(m.group(1)) * 60 + int(m.group(2) or 0)
+    m = _re.search(r'\d+', text)
+    return int(m.group(0)) if m else 0
 
 
 def sorozatcc_season(season_url, season='', title='', year='', plot='', poster=''):
@@ -2040,6 +2341,9 @@ def sorozatcc_season(season_url, season='', title='', year='', plot='', poster='
         episode_params = (episode.get('link_params') if episode_mode == 'getlinks'
                           else episode.get('iframe_params')) or []
         item = xbmcgui.ListItem(label=episode_title)
+        # Az epizód saját leírása (Sorozat.cc „tartalom” oszlop) a bal oldali infópanelre; ha nincs, a sorozaté.
+        ep_plot = (episode.get('overview') or '').strip() or plot
+        ep_minutes = _minutes(episode.get('duration'))
         try:
             tag = item.getVideoInfoTag()
             tag.setTitle(episode_title)
@@ -2047,11 +2351,14 @@ def sorozatcc_season(season_url, season='', title='', year='', plot='', poster='
             tag.setTVShowTitle(title)
             tag.setSeason(int(episode.get('season') or season or 0))
             tag.setEpisode(int(episode.get('episode') or 0))
-            if plot:
-                tag.setPlot(plot)
+            if ep_plot:
+                tag.setPlot(ep_plot)
+            if ep_minutes:
+                tag.setDuration(ep_minutes * 60)
         except (AttributeError, TypeError, ValueError):
             item.setInfo('video', {'title': episode_title, 'mediatype': 'episode',
-                                   'tvshowtitle': title, 'season': int(season or 0), 'plot': plot})
+                                   'tvshowtitle': title, 'season': int(season or 0), 'plot': ep_plot,
+                                   'duration': ep_minutes * 60 if ep_minutes else 0})
         art = addon_art()
         episode_art = episode.get('thumb') or poster
         if episode_art:
@@ -2061,8 +2368,8 @@ def sorozatcc_season(season_url, season='', title='', year='', plot='', poster='
         item.setProperty('IsPlayable', 'false')
         target = plugin_url('sorozatcc_episode', season_url=episode.get('season_url', season_url),
                             link_params=','.join(episode_params), source_type=episode_mode,
-                            title=episode_title, series=title, year=year, plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+                            title=episode_title, series=title, year=year, plot=ep_plot, poster=poster)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben az évadban nem található epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2101,7 +2408,7 @@ def dmdamedia_season(season_url, season='', title='', year='', plot='', poster='
         target = plugin_url('dmdamedia_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a DmdaMedia-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2167,7 +2474,7 @@ def filmezek_season(season_url, season='', title='', year='', plot='', poster=''
         target = plugin_url('filmezek_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a FILMEZEK-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2224,7 +2531,7 @@ def mozipont_season(season_url, season='', title='', year='', plot='', poster=''
         target = plugin_url('mozipont_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a MOZIPONT-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2281,7 +2588,7 @@ def refilmek_season(season_url, season='', title='', year='', plot='', poster=''
         target = plugin_url('refilmek_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a REFILMEK-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2337,7 +2644,7 @@ def hdmozi_season(season_url, season='', title='', year='', plot='', poster=''):
         target = plugin_url('hdmozi_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a HDMOZI-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2393,7 +2700,7 @@ def jobbmintatv_season(season_url, season='', title='', year='', plot='', poster
         target = plugin_url('jobbmintatv_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a JOBBMINTATV-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2449,7 +2756,7 @@ def sorozat365_season(season_url, season='', title='', year='', plot='', poster=
         target = plugin_url('sorozat365_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a SOROZAT365-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2506,7 +2813,7 @@ def filmihu_season(season_url, season='', title='', year='', plot='', poster='')
         target = plugin_url('filmihu_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a FILMI.HU-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2563,7 +2870,7 @@ def srzt_season(season_url, season='', title='', year='', plot='', poster=''):
         target = plugin_url('srzt_episode', episode_url=episode.get('url', ''),
                             title=episode_title, series=title, year=year,
                             plot=plot, poster=poster)
-        xbmcplugin.addDirectoryItem(HANDLE, target, item, True)
+        add_episode_item(target, item, True)
     if not episodes:
         xbmcgui.Dialog().notification(ADDON_NAME, 'Ebben a Sorozat.eu-évadban nincs listázható epizód.',
                                       xbmcgui.NOTIFICATION_INFO, 4000)
@@ -2674,11 +2981,55 @@ def episode_hostsearch(series, season, episode, title=''):
     finish('videos', cache_to_disc=False)
 
 
+def alt_hostsearch(title, year='', path='', url='', manual=''):
+    """Hostkeresés eredeti (külföldi) vagy tetszőleges címmel (jobb klikk a film soron); ugyanaz a folyamat,
+    mint a magyar címes keresés. Az eredeti címet szükség esetén a Mafab adatlapról kérdezi le."""
+    meta = {}
+    if url:
+        try:
+            from resources import mafab_app
+            meta = mafab_app.make_scraper().get_meta(url) or {}
+        except Exception as exc:  # noqa: BLE001
+            xbmc.log('[%s] alt_hostsearch meta: %s' % (ADDON_ID, exc), xbmc.LOGDEBUG)
+    title = (title or '').strip()
+    if not manual and not title:
+        title = str(meta.get('originaltitle') or '').strip()       # egyből keres az eredeti címmel
+        if not title:
+            xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez a filmhez nincs eredeti cím megadva.',
+                                          xbmcgui.NOTIFICATION_INFO, 3500)
+    if manual or not title:
+        title = title or str(meta.get('originaltitle') or '').strip()
+        title = xbmcgui.Dialog().input('Keresés ezzel a címmel', defaultt=title,
+                                       type=xbmcgui.INPUT_ALPHANUM).strip()
+        if not title:
+            xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+            return
+    hosts.META = {'title': title, 'year': year or meta.get('year') or '', 'plot': meta.get('plot') or '',
+                  'poster': meta.get('poster') or '', 'fanart': meta.get('fanart') or '',
+                  'duration': meta.get('duration'), 'mafab_url': url or '',
+                  'directors': meta.get('directors') or [], 'cast': meta.get('cast') or []}
+    # Külföldi/más címmel csak a videós megosztókon érdemes keresni (a magyar filmoldalak magyar címre épülnek).
+    video_ids = ('okru', 'indavideo', 'vkvideo', 'videa', 'websearch')
+    only_video = [adapter for adapter in hosts.ADAPTERS if adapter.adapter_id in video_ids]
+    if only_video:
+        hosts.ADAPTERS = only_video
+    hosts.add_adapter_hosts(title, (path or url or '') + '#alt')
+    finish('videos', cache_to_disc=False)
+
+
 def dispatch():
     raw_query = sys.argv[2][1:] if len(sys.argv) > 2 and sys.argv[2] else ''
     params = dict(parse_qsl(raw_query, keep_blank_values=True))
     action = params.get('action', '')
     app = params.get('app', '')
+
+    if action.endswith('_episode') and params.get('series') and params.get('title'):
+        try:
+            from resources.lib import watch as _watch
+            _watch.touch(params['series'], params['title'])
+            hosts.EPISODE_CTX = {'series': params['series'], 'title': params['title']}
+        except Exception as exc:  # noqa: BLE001
+            xbmc.log('[%s] előzmény-rögzítés nem sikerült: %s' % (ADDON_ID, exc), xbmc.LOGDEBUG)
 
     if action.endswith('_episode') and params.get('series'):
         from resources.lib.adapters import episodes as _episodes
@@ -2687,11 +3038,32 @@ def dispatch():
             hosts.EPISODE_SEARCH = {'series': params['series'], 'season': _season, 'episode': _episode,
                                     'title': params.get('title', '')}
 
+    if action == 'alt_hostsearch':
+        alt_hostsearch(params.get('title', ''), params.get('year', ''), params.get('path', ''),
+                       params.get('url', ''), params.get('manual', ''))
+        return
+
     if action == 'episode_hostsearch':
         episode_hostsearch(params.get('series', ''), params.get('season', ''), params.get('episode', ''),
                            params.get('title', ''))
     elif action == 'films_menu':
         show_films_menu()
+    elif action == 'adult_menu':
+        show_adult_menu()
+    elif action in ('adult_site', 'adult_play'):
+        from resources.lib import adult_sites
+        if action == 'adult_play':
+            adult_sites.play(HANDLE, params.get('site', ''), params.get('url', ''))
+        else:
+            kind = params.get('kind', 'menu')
+            if kind == 'menu':
+                adult_sites.show_menu(HANDLE, plugin_url, params.get('site', ''))
+            elif kind == 'cats':
+                adult_sites.show_categories(HANDLE, plugin_url, params.get('site', ''))
+            elif kind == 'search':
+                adult_sites.search(HANDLE, plugin_url, params.get('site', ''), params.get('n'))
+            else:
+                adult_sites.show_list(HANDLE, plugin_url, params.get('site', ''), params.get('url', ''))
     elif action == 'fresh_films_menu':
         show_fresh_films_menu()
     elif action == 'cinema_menu':
@@ -2819,7 +3191,7 @@ def dispatch():
     elif action == 'catalog_search_prompt':
         catalog_search_prompt(params.get('kind', 'film'))
     elif action == 'catalog_search_new':
-        catalog_search_new(params.get('kind', 'film'))
+        catalog_search_new(params.get('kind', 'film'), params.get('n'))
     elif action == 'search_history_delete':
         forget_search(params.get('kind', 'film'), params.get('q', ''))
     elif action == 'search_history_clear':
@@ -2873,8 +3245,16 @@ mafab_app.SERIES_OPENER = open_mafab_series
 
 
 if __name__ == '__main__':
+    _T1 = _time.time()
+    _bi.__import__ = _ORIG_IMPORT
+    xbmc.log('[%s] [perf] IMPORTS %s' % (ADDON_ID, '; '.join('%s%s=%d' % ('  ' * d, n, t) for t, d, n in _IMPORTS[:40])), xbmc.LOGINFO)
     try:
-        dispatch()
+        _query = dict(parse_qsl((sys.argv[2] if len(sys.argv) > 2 else '').lstrip('?')))
+        with busy.busy(_query.get('action', '')):
+            dispatch()
+        xbmc.log('[%s] [perf] START importok %d ms, dispatch %d ms (%s)' % (
+            ADDON_ID, int((_T1 - _T0) * 1000), int((_time.time() - _T1) * 1000), (sys.argv[2] if len(sys.argv) > 2 else '')[:90]),
+            xbmc.LOGINFO)
     except mafab_app.ScrapeError as exc:
         xbmc.log('[%s] Mafab scrape error: %s' % (ADDON_ID, exc), xbmc.LOGERROR)
         xbmcgui.Dialog().notification(

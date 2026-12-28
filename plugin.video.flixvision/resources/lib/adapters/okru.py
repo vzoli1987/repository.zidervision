@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from urllib.parse import quote
 
-from .base import Adapter
+from .base import Adapter, memoize_matches, alt_title, with_alt
 from .stb import quality_language
 from ..net import SourceUnavailable, get
 
@@ -34,7 +34,9 @@ PROPS = re.compile(r'<video-search-result\b[^>]*\bdata-props="([^"]+)"')
 YEAR = re.compile(r'(?<!\d)((?:19|20)\d{2})(?!\d)')
 EPISODE = re.compile(r's\d{1,2}\s?e\d{1,3}|\d{1,2}\s?evad\s?\d{1,3}\s?resz|\bresz\b|\bepizod|\bepisode', re.I)
 JUNK = re.compile(r'trailer|elozetes|fragman|teaser|\bost\b|soundtrack|kritika|review|jatek|gameplay|walkthrough|'
-                  r'making of|behind the scenes|jelenet|\bclip\b|reakcio|reaction|\bshorts?\b', re.I)
+                  r'making of|behind the scenes|jelenet|\bclip\b|reakcio|reaction|\bshorts?\b|'
+                  r'\bmusic\b|\bzene|\balbum|\bscore\b|koncert|concert|lyrics|dalszoveg|\bmix\b|theme song|'
+                  r'zeneszerzo|composer|morricone|hans zimmer|john williams|vangelis|hanganyag', re.I)
 
 
 def _ascii(value):
@@ -48,6 +50,15 @@ def _words(value):
 def _log(message):
     if xbmc is not None:
         xbmc.log('[plugin.video.flixvision] OK.RU: %s' % message, xbmc.LOGINFO)
+
+
+def _runtime_of(metadata):
+    """A film ismert játékideje percben (a metaadat 'duration' másodperc), vagy 0."""
+    try:
+        value = float((metadata or {}).get('duration') or 0)
+    except (TypeError, ValueError):
+        return 0
+    return int(round(value / 60.0)) if value >= 600 else 0
 
 
 def _year_of(value):
@@ -92,7 +103,7 @@ def _score(title):
     return score
 
 
-def accept(video_title, minutes, words, year):
+def accept(video_title, minutes, words, year, runtime=0):
     """Játékfilm hosszú, a keresett cím minden szavát tartalmazó, nem előzetes/epizód/folytatás feltöltés?"""
     if minutes < MIN_MINUTES:
         return False
@@ -103,12 +114,16 @@ def accept(video_title, minutes, words, year):
     years = {int(y) for y in YEAR.findall(video_title)}
     if year and years and not any(abs(y - year) <= 1 for y in years):
         return False
+    # ismert játékidő esetén a feltöltés hossza is egyezzen (évszám nélküli címnél ez különbözteti meg az azonos című filmeket)
+    if runtime and minutes and abs(minutes - runtime) > max(15.0, runtime * 0.22):
+        return False
     # a címhez nem tartozó kis szám (pl. „... 5”) folytatásra utal; az „1” az első részt jelenti
     extra = [t for t in tokens - set(words) if t.isdigit() and len(t) <= 2 and t != '1']
     return not extra
 
 
-def matches(title, year):
+@memoize_matches()
+def matches(title, year, runtime=0):
     """[{id, title, minutes, height}] a címre/évre illeszkedő, játékfilm hosszú feltöltésekből."""
     words = _words(title)
     if not words:
@@ -123,7 +138,7 @@ def matches(title, year):
             if item['id'] in seen:
                 continue
             seen.add(item['id'])
-            if accept(item['title'], item['minutes'], words, year):
+            if accept(item['title'], item['minutes'], words, year, runtime):
                 kept.append(item)
     kept.sort(key=lambda it: (-_score(it['title']), -it['height']))
     _log('keresés „%s”%s: %d találat, %d egyezik' % (title, ' (%s)' % year if year else '', total, len(kept)))
@@ -157,19 +172,22 @@ class OkRuAdapter(Adapter):
 
     def search_with_meta(self, query, metadata):
         year = _year_of((metadata or {}).get('year'))
-        found = matches(query, year)
+        alt = alt_title(query, metadata)
+        runtime = _runtime_of(metadata)
+        found = with_alt(matches, query, alt, year, runtime)
         if not found:
             return []
         return [{'title': ' '.join(query.split()), 'year': str(year or ''), 'url': '%s/video/search/%s' % (BASE, quote(query, safe='')),
                  'poster': '', 'plot': '', 'adapter_id': self.adapter_id, 'adapter_name': self.name,
-                 'query': query, 'want_year': year}]
+                 'query': query, 'want_alt': alt, 'want_year': year, 'want_runtime': runtime}]
 
     def sources(self, movie):
         query = movie.get('query') or movie.get('title') or ''
         rows = []
-        for item in matches(query, int(movie.get('want_year') or 0)):
+        for item in with_alt(matches, query, movie.get('want_alt') or '', int(movie.get('want_year') or 0), int(movie.get('want_runtime') or 0)):
             _quality_label, language = quality_language(item['title'])
-            rows.append({'host': 'ok.ru', 'storage': '', 'quality': _quality(item['height'], item['title']),
+            rows.append({'found_title': item['title'],
+                         'host': 'ok.ru', 'storage': '', 'quality': _quality(item['height'], item['title']),
                          'language': language, 'source_url': '%s/video/%s' % (BASE, item['id']),
                          'play_url': '', 'adapter_name': self.name, 'adapter_id': self.adapter_id})
         return rows

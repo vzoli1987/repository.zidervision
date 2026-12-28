@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from urllib.parse import quote_plus, urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, canonical_hostname, detect_quality, is_voe_host, normalize_mirror
 from .filminvazio_pro import FilminvazioProAdapter, Media, Rows, MIRROR

@@ -120,6 +120,13 @@ A MoziPont adaptere a keresőkártya `<small>` metaadatából kiolvassa az évet
 
 Az addon külön azonosítóval települ. A korábbi Mafab- és Mozipremierek-kiegészítők nem törlődnek automatikusan.
 
+## +18 és Android-frissítés
+
+- A **+18** menü beépített oldalakat (Sex-Tube.hu, Szex-TV, Napiszex, IngyenPorno.tv, Porno.Vegas, Porno1.hu) és a Mafab erotikus listáit tartalmazza; a beállításokban PIN is megadható. Külső felnőtt-addont nem indít.
+- **Gyenge eszköz mód** (Beállítások → Lejátszás és keresés): kevesebb részletes adatlap és párhuzamos kérés, nincs teljes képernyős keresőablak.
+- Android alatt a Letöltések mappába tett `flix_update.zip` frissítésként felajánlódik (`resources/updater.py`, megerősítés a TV-n).
+- A külső hostoknál a talált videó eredeti címe szürke dőlt szöveggel látszik; ha eltér a keresettől, borostyánszínű és `?` jelzi.
+
 ## Tesztelés és hozzáférés
 
 A tesztparancs és az ellenőrzés határai a `TESTING.md` fájlban vannak. A 90 helyi unittest Kodi API-stubokat használ; az élő ellenőrzés csak nyilvános oldaladatokat és linkjelölteket olvasott, videót nem játszott le.

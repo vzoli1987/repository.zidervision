@@ -7,7 +7,7 @@ import re
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, detect_quality
 from ..net import SourceUnavailable, get, get_json

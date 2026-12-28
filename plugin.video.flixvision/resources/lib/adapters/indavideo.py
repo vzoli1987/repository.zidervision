@@ -14,12 +14,15 @@ from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from urllib.parse import urlencode, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
-from .base import Adapter
-from .okru import _score, _words, _year_of, accept
+from .base import Adapter, memoize_matches, alt_title, with_alt
+from .okru import _score, _words, _year_of, accept, _runtime_of
 from .stb import quality_language
-from ..net import SourceUnavailable, get
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from ..net import SourceUnavailable, get, get_json, UA
 
 try:
     import xbmc
@@ -31,7 +34,12 @@ ADAPTER_ID = 'indavideo'
 SITE_NAME = 'INDAVIDEO'
 PAGES = 2
 MAX_ROWS = 6
-VIDEO_URL = re.compile(r'^https://indavideo\.hu/video/[0-9A-Za-z_-]+$')
+VIDEO_URL = re.compile(r'^https://(?:film\.)?indavideo\.hu/video/[0-9A-Za-z_-]+$')    # film.: az Indafilm hivatalos feltöltései
+EMBED_HASH = re.compile(r'embed\.indavideo\.hu/player/video/([0-9A-Za-z]+)')
+API = 'https://amfphp.indavideo.hu/SYm0json.php/player.playerHandler.getVideoData/%s/'
+EMBED_REFERER = 'https://embed.indavideo.hu/'
+DEAD_CODES = (401, 403, 404, 410)
+_ALIVE = {}
 
 
 def _log(message):
@@ -75,7 +83,8 @@ def _safe_page(args):
         return []
 
 
-def matches(title, year):
+@memoize_matches()
+def matches(title, year, runtime=0):
     words = _words(title)
     if not words:
         return []
@@ -88,11 +97,51 @@ def matches(title, year):
             if item['id'] in seen:
                 continue
             seen.add(item['id'])
-            if accept(item['title'], item['minutes'], words, year):
+            if accept(item['title'], item['minutes'], words, year, runtime):
                 kept.append(item)
     kept.sort(key=lambda it: -_score(it['title']))
     _log('keresés „%s”%s: %d találat, %d egyezik' % (title, ' (%s)' % year if year else '', total, len(kept)))
     return kept[:MAX_ROWS]
+
+
+def _probe(url):
+    """A fájl első bájtja ugyanazokkal a fejlécekkel, mint a lejátszó: HTTP-kód (0 = nincs válasz)."""
+    request = Request(url, headers={'User-Agent': UA, 'Range': 'bytes=0-0', 'Referer': EMBED_REFERER})
+    try:
+        with urlopen(request, timeout=6) as response:
+            return response.getcode()
+    except HTTPError as exc:
+        return exc.code
+    except Exception:  # noqa: BLE001 - nincs válasz: nem bizonyíték
+        return 0
+
+
+def _alive(page_url):
+    """False, ha az adott feltöltés összes videófájlja 401/403/404/410-et ad (halott/tiltott fájl); különben True."""
+    cached = _ALIVE.get(page_url)
+    if cached is not None:
+        return cached
+    verdict = True
+    try:
+        body, _final = get(page_url, headers={'Referer': BASE + '/'})
+        found = EMBED_HASH.search(body)
+        if found:
+            data, _f = get_json(API % found.group(1), headers={'Referer': EMBED_REFERER})
+            info = (data or {}).get('data') or {}
+            tokens = info.get('filesh') or {}
+            codes = []
+            for file_url in info.get('video_files') or []:
+                height = re.search(r'\.(\d+)\.mp4', file_url)
+                token = tokens.get(height.group(1)) if height else ''
+                codes.append(_probe(file_url + ('&token=' + token if token else '')))
+            if codes and all(code in DEAD_CODES for code in codes):
+                verdict = False
+            _log('ellenőrzés %s → %s (%s)' % (page_url, 'halott' if not verdict else 'rendben',
+                                               ','.join(str(c) for c in codes) or 'nincs fájl'))
+    except Exception as exc:  # noqa: BLE001 - ellenőrzés nélkül is marad a sor
+        _log('ellenőrzés nem sikerült (%s): %s' % (page_url, exc))
+    _ALIVE[page_url] = verdict
+    return verdict
 
 
 class IndavideoAdapter(Adapter):
@@ -104,18 +153,26 @@ class IndavideoAdapter(Adapter):
 
     def search_with_meta(self, query, metadata):
         year = _year_of((metadata or {}).get('year'))
-        if not matches(query, year):
+        alt = alt_title(query, metadata)
+        runtime = _runtime_of(metadata)
+        if not with_alt(matches, query, alt, year, runtime):
             return []
         return [{'title': ' '.join(query.split()), 'year': str(year or ''), 'url': BASE + '/search',
                  'poster': '', 'plot': '', 'adapter_id': self.adapter_id, 'adapter_name': self.name,
-                 'query': query, 'want_year': year}]
+                 'query': query, 'want_alt': alt, 'want_year': year, 'want_runtime': runtime}]
 
     def sources(self, movie):
         query = movie.get('query') or movie.get('title') or ''
         rows = []
-        for item in matches(query, int(movie.get('want_year') or 0)):
+        items = with_alt(matches, query, movie.get('want_alt') or '', int(movie.get('want_year') or 0), int(movie.get('want_runtime') or 0))
+        if items:       # a halott (403) fájlú feltöltések kiszűrése lejátszás előtt
+            with ThreadPoolExecutor(max_workers=min(6, len(items))) as pool:
+                alive = list(pool.map(lambda it: _alive(it['id']), items))
+            items = [it for it, ok in zip(items, alive) if ok]
+        for item in items:
             quality, language = quality_language(item['title'])
-            rows.append({'host': 'indavideo.hu', 'storage': '', 'quality': quality, 'language': language,
+            rows.append({'found_title': item['title'],
+                         'host': 'indavideo.hu', 'storage': '', 'quality': quality, 'language': language,
                          'source_url': item['id'], 'play_url': '', 'adapter_name': self.name,
                          'adapter_id': self.adapter_id})
         return rows

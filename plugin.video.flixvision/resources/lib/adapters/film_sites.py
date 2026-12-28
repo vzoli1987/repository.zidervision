@@ -13,7 +13,7 @@ import unicodedata
 from html import unescape
 from urllib.parse import urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter
 from ..net import SourceUnavailable, get, text_only

@@ -9,9 +9,9 @@ import unicodedata
 from html import unescape
 from urllib.parse import urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
-from .base import Adapter
+from .base import Adapter, memoize_matches
 
 try:
     import xbmc
@@ -123,7 +123,11 @@ class StbAdapter(Adapter):
     adapter_id = ADAPTER_ID
     name = SITE_NAME
 
-    def _matches(self, query, year=0):
+    @memoize_matches()
+    def _matches_cached(self, query, year=0):
+        return self._matches_uncached(query, year)
+
+    def _matches_uncached(self, query, year=0):
         words = slug(query)
         if not words:
             return []
@@ -162,7 +166,7 @@ class StbAdapter(Adapter):
         """Egyetlen „film” a kért címmel, ha van egyező feltöltés; a lejátszási sorok a sources()-ban jönnek."""
         year = _year_of(str((metadata or {}).get('year') or ''))
         try:
-            keep = self._matches(query, year)
+            keep = self._matches_cached(query, year)
         except SourceUnavailable:
             return []
         if not keep:
@@ -174,9 +178,9 @@ class StbAdapter(Adapter):
     def sources(self, movie):
         query = movie.get('query') or movie.get('title') or ''
         rows = []
-        for title, video_id in self._matches(query, int(movie.get('want_year') or 0)):
+        for title, video_id in self._matches_cached(query, int(movie.get('want_year') or 0)):
             quality, language = quality_language(title)
-            rows.append({'host': _player_label('https://videa.hu/player?v=%s' % video_id), 'storage': '', 'quality': quality,
+            rows.append({'found_title': title, 'host': _player_label('https://videa.hu/player?v=%s' % video_id), 'storage': '', 'quality': quality,
                          'language': language,
                          'source_url': 'https://videa.hu/player?v=%s' % video_id, 'play_url': '',
                          'adapter_name': self.name, 'adapter_id': self.adapter_id})

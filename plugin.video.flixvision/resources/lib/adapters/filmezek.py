@@ -16,7 +16,7 @@ import re
 from html import unescape
 from urllib.parse import quote_plus, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, canonical_hostname
 from ..net import SourceUnavailable, get, post_form, text_only
@@ -247,6 +247,14 @@ class FilmezekAdapter(Adapter):
     def _links_page(self, detail_url):
         """The detail page has a panel ("Linkek a(z) ...") whose first anchor opens the host list."""
         body, final = get(detail_url, headers=_headers())
+        # gyors út: a "Linkek a(z)" fejléc utáni első link (a teljes oldal elemzése a TV-n másodpercekig tart)
+        pos = body.find('Linkek a(z)')
+        if pos >= 0:
+            found = re.search(r'<a\b[^>]*?href=["\']([^"\']+)', body[pos:pos + 3000], re.I)
+            if found:
+                url = urljoin(final, unescape(found.group(1)))
+                if _is_filmezek(url, LINK_HOSTS):
+                    return url
         soup = BeautifulSoup(body, 'html.parser')
         for panel in soup.find_all('div', class_='panel'):
             if 'panel-default' not in (panel.get('class') or []):

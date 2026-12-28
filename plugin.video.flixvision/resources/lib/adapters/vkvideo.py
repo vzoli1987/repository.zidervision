@@ -15,8 +15,8 @@ from http.cookiejar import CookieJar
 from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
-from .base import Adapter
-from .okru import MIN_MINUTES, MAX_ROWS, _ascii, _words, _year_of, _score, accept
+from .base import Adapter, memoize_matches, alt_title, with_alt
+from .okru import MIN_MINUTES, MAX_ROWS, _ascii, _words, _year_of, _score, accept, _runtime_of
 from .stb import quality_language
 
 try:
@@ -88,7 +88,8 @@ def _fetch_all(queries):
     return results
 
 
-def matches(title, year):
+@memoize_matches()
+def matches(title, year, runtime=0):
     words = _words(title)
     if not words:
         return []
@@ -106,7 +107,7 @@ def matches(title, year):
             if key in seen:
                 continue
             seen.add(key)
-            if accept(item['title'], item['minutes'], words, year):
+            if accept(item['title'], item['minutes'], words, year, runtime):
                 kept.append(item)
     kept.sort(key=lambda it: (-_score(it['title']), -it['height']))
     _log('keresés „%s”%s: %d találat, %d egyezik' % (title, ' (%s)' % year if year else '', total, len(kept)))
@@ -137,18 +138,21 @@ class VkVideoAdapter(Adapter):
 
     def search_with_meta(self, query, metadata):
         year = _year_of((metadata or {}).get('year'))
-        if not matches(query, year):
+        alt = alt_title(query, metadata)
+        runtime = _runtime_of(metadata)
+        if not with_alt(matches, query, alt, year, runtime):
             return []
         return [{'title': ' '.join(query.split()), 'year': str(year or ''), 'url': BASE + '/?q=' + query.replace(' ', '+'),
                  'poster': '', 'plot': '', 'adapter_id': self.adapter_id, 'adapter_name': self.name,
-                 'query': query, 'want_year': year}]
+                 'query': query, 'want_alt': alt, 'want_year': year, 'want_runtime': runtime}]
 
     def sources(self, movie):
         query = movie.get('query') or movie.get('title') or ''
         rows = []
-        for item in matches(query, int(movie.get('want_year') or 0)):
+        for item in with_alt(matches, query, movie.get('want_alt') or '', int(movie.get('want_year') or 0), int(movie.get('want_runtime') or 0)):
             _quality_label, language = quality_language(item['title'])
-            rows.append({'host': 'vkvideo.ru', 'storage': '', 'quality': _quality(item['height'], item['title']),
+            rows.append({'found_title': item['title'],
+                         'host': 'vkvideo.ru', 'storage': '', 'quality': _quality(item['height'], item['title']),
                          'language': language, 'source_url': source_url(item),
                          'play_url': '', 'adapter_name': self.name, 'adapter_id': self.adapter_id})
         return rows

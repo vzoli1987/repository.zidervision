@@ -154,13 +154,16 @@ class FilminvazioCcAdapter(Adapter):
                 'adapter_name': self.name, 'adapter_id': self.adapter_id,
                 'submitted_redirect': redirect, 'parent_resolve_only': True
             })
-        if rows:
-            with ThreadPoolExecutor(max_workers=min(4, len(rows))) as pool:
+        # Ahol a tábla már domain-nevet ad (pl. "dood.to"), a végső hostot nem kérdezzük le soronként
+        # (akár 40 HTTP-kérés, ~10 s a gyenge eszközön): lejátszáskor úgyis a resolve_source_url old fel.
+        unknown = [row for row in rows if not _SUBMITTED_DOMAIN.fullmatch(str(row['host']).strip())]
+        if unknown:
+            with ThreadPoolExecutor(max_workers=min(4, len(unknown))) as pool:
                 final_hosts = list(pool.map(
                     self._submitted_redirect_host,
-                    [row['submitted_redirect'] for row in rows]
+                    [row['submitted_redirect'] for row in unknown]
                 ))
-            for row, final_host in zip(rows, final_hosts):
+            for row, final_host in zip(unknown, final_hosts):
                 if final_host:
                     row['host'] = final_host
         return rows
@@ -183,9 +186,16 @@ class FilminvazioCcAdapter(Adapter):
         return {'hu': 'Magyar', 'en': 'Eredeti nyelv', 'hu-sub': 'Felirat'}.get(str(code or '').lower(), '')
 
     def sources(self, movie):
-        body, _ = get(movie['url'], timeout=SEARCH_TIMEOUT)
-        props = self._page_props(body)
         slug = urlparse(movie['url']).path.rstrip('/').split('/')[-1]
+        # a moziverzum.club beküldött-linkes oldal csak a slugtól függ: a film oldalával egyszerre kérjük le
+        sub_pool = ThreadPoolExecutor(max_workers=1)
+        sub_future = sub_pool.submit(self._submitted, slug, text_only(str(movie.get('title', ''))))
+        try:
+            body, _ = get(movie['url'], timeout=SEARCH_TIMEOUT)
+        except Exception:
+            sub_pool.shutdown(wait=False)
+            raise
+        props = self._page_props(body)
         title = text_only(str((props.get('movie') or {}).get('title') or movie.get('title', '')))
         rows, seen = [], set()
         for item in props.get('sources') or []:
@@ -209,7 +219,12 @@ class FilminvazioCcAdapter(Adapter):
                 'source_url': url, 'play_url': PLUGIN + '?' + urlencode({'action': 'play', 'url': url, 'title': title}),
                 'adapter_name': self.name, 'adapter_id': self.adapter_id
             })
-        rows.extend(self._submitted(slug, title))
+        try:
+            rows.extend(sub_future.result())
+        except Exception:
+            pass
+        finally:
+            sub_pool.shutdown(wait=False)
         return rows
 
 

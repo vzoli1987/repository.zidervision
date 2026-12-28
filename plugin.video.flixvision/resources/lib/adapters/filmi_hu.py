@@ -13,7 +13,7 @@ import re
 from html import unescape
 from urllib.parse import quote_plus, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, canonical_hostname
 from .okru import _words, _year_of

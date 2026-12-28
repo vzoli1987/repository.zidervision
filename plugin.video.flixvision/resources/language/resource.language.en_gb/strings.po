@@ -182,3 +182,35 @@ msgstr "Vidara-type HLS only"
 msgctxt "#30153"
 msgid "Every HLS source"
 msgstr "Every HLS source"
+
+msgctxt "#30160"
+msgid "18+ menu PIN (empty = no prompt)"
+msgstr "18+ menu PIN (empty = no prompt)"
+
+msgctxt "#30170"
+msgid "Playback and search"
+msgstr "Playback and search"
+
+msgctxt "#30171"
+msgid "Low-end device mode (fewer details, no full-screen search window)"
+msgstr "Low-end device mode (fewer details, no full-screen search window)"
+
+msgctxt "#30172"
+msgid "Adult (18+)"
+msgstr "Adult (18+)"
+
+msgctxt "#30173"
+msgid "Advanced"
+msgstr "Advanced"
+
+msgctxt "#30174"
+msgid "TV guide: no cover/plot details (much faster list)"
+msgstr "TV guide: no cover/plot details (much faster list)"
+
+msgctxt "#30175"
+msgid "Host search time limit (s; 0 = none, stops once something is found)"
+msgstr "Host search time limit (s; 0 = none, stops once something is found)"
+
+msgctxt "#32003"
+msgid "Show the +18 menu in the main menu"
+msgstr "Show the +18 menu in the main menu"

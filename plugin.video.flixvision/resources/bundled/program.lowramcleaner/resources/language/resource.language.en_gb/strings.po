@@ -1,0 +1,85 @@
+# Kodi Media Center language file
+# Addon Name: Kodi Takarító
+# Addon id: program.lowramcleaner
+# Addon Provider: ZiDER ViSiON
+
+msgid ""
+msgstr ""
+"Project-Id-Version: Kodi Takarito\n"
+"Language: en_GB\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "#32000"
+msgid "General settings"
+msgstr "General settings"
+
+msgctxt "#32002"
+msgid "Check installation ZIP packages"
+msgstr "Check installation ZIP packages"
+
+msgctxt "#32004"
+msgid "Automatic monitoring"
+msgstr "Automatic monitoring"
+
+msgctxt "#32005"
+msgid "Check when Kodi starts"
+msgstr "Check when Kodi starts"
+
+msgctxt "#32009"
+msgid "Scheduled storage monitoring"
+msgstr "Scheduled storage monitoring"
+
+msgctxt "#32010"
+msgid "Storage check interval"
+msgstr "Storage check interval"
+
+msgctxt "#32012"
+msgid "Minimum free storage percentage"
+msgstr "Minimum free storage percentage"
+
+msgctxt "#32013"
+msgid "Automatically clean when storage is low"
+msgstr "Automatically clean when storage is low"
+
+msgctxt "#32014"
+msgid "Clean orphan thumbnails (database-checked)"
+msgstr "Clean orphan thumbnails (database-checked)"
+
+msgctxt "#32015"
+msgid "Keep the latest installation ZIP packages"
+msgstr "Keep the latest installation ZIP packages"
+
+msgctxt "#32100"
+msgid "Memory"
+msgstr "Memory"
+
+msgctxt "#32101"
+msgid "Memory monitor (sample every 30 s)"
+msgstr "Memory monitor (sample every 30 s)"
+
+msgctxt "#32102"
+msgid "Low RAM threshold (MB)"
+msgstr "Low RAM threshold (MB)"
+
+msgctxt "#32103"
+msgid "Switch FLiX low-end mode automatically"
+msgstr "Switch FLiX low-end mode automatically"
+
+msgctxt "#32104"
+msgid "Show low RAM notifications"
+msgstr "Show low RAM notifications"
+
+msgctxt "#32105"
+msgid "Cleanup targets"
+msgstr "Cleanup targets"
+
+msgctxt "#32106"
+msgid "FLiX cache: clean entries older than (days)"
+msgstr "FLiX cache: clean entries older than (days)"
+
+msgctxt "#32107"
+msgid "Thumbnail cache size limit (MB, 0 = off)"
+msgstr "Thumbnail cache size limit (MB, 0 = off)"

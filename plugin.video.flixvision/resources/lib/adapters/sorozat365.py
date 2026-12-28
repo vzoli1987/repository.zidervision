@@ -15,7 +15,7 @@ from base64 import b64decode
 from html import unescape
 from urllib.parse import quote, unquote, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import canonical_hostname
 from ..net import SourceUnavailable, get

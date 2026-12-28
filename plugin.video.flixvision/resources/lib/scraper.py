@@ -10,11 +10,13 @@ import hashlib
 import json
 import os
 import re
+from html import unescape as unescape_html
+from html import unescape
 import time
 from urllib.parse import quote_plus, urljoin, urlparse
 
-import requests
-from bs4 import BeautifulSoup
+from resources.lib.lazy import requests
+from resources.lib.lazy import BeautifulSoup
 
 from .cache import get_cache
 from .perf import timed
@@ -241,11 +243,42 @@ def repair_mojibake(text):
     return text
 
 
-def make_soup(html):
+_DIV_TAG_RE = re.compile(r'<div\b|</div\s*>', re.I)
+# a filmoldalak terjedelmes, a filmről semmit nem mondó blokkjai: rejtett képgaléria, ajánló-karusszelek
+_FAT_BLOCKS = (re.compile(r'class="pswp_gallery"'), re.compile(r'id="slick-topstreaming-container"'),
+               re.compile(r'class="[^"]*\btv-carousel-container\b'))
+
+
+def cut_fat_blocks(html):
+    """A filmoldal felesleges, nagy <div> blokkjainak kivágása a (lassú) elemzés előtt."""
+    for marker in _FAT_BLOCKS:
+        for _ in range(4):
+            found = marker.search(html)
+            if not found:
+                break
+            start = html.rfind('<div', 0, found.start())
+            if start < 0:
+                break
+            depth, end = 0, -1
+            for tag in _DIV_TAG_RE.finditer(html, start):
+                depth += 1 if tag.group(0)[1] != '/' else -1
+                if depth == 0:
+                    end = tag.end()
+                    break
+            if end < 0:
+                break
+            html = html[:start] + html[end:]
+    return html
+
+
+def make_soup(html, cut=False):
     """BeautifulSoup over the markup that matters: scripts, styles, svg and comments (ads, trackers,
     icons) are cut out first - they are most of a page and html.parser is slow on a phone."""
     with timed('parse %d KB' % (len(html or '') // 1024), 80):
-        return BeautifulSoup(_STRIP_RE.sub('', repair_mojibake(html) or ''), 'html.parser')
+        text = _STRIP_RE.sub('', repair_mojibake(html) or '')
+        if cut:
+            text = cut_fat_blocks(text)
+        return BeautifulSoup(text, 'html.parser')
 
 
 class Scraper(object):
@@ -256,12 +289,19 @@ class Scraper(object):
         self.ttl = int(ttl_hours) * 3600
         self.debug = debug
         self.log = log or (lambda msg: None)
-        self.session = requests.Session()
-        self.session.headers.update(HEADERS)
+        self._session = None
         # one SQLite file in the profile folder (cache_dir is only used for debug dumps)
         self.db = get_cache(os.path.dirname(os.path.normpath(cache_dir))) if cache_dir else None
         if debug and cache_dir and not os.path.isdir(cache_dir):
             os.makedirs(cache_dir, exist_ok=True)
+
+    @property
+    def session(self):
+        """A requests-munkamenet csak az első letöltéskor jön létre (a modul betöltése másodpercekig tart)."""
+        if self._session is None:
+            self._session = requests.Session()
+            self._session.headers.update(HEADERS)
+        return self._session
 
     # ------------------------------------------------------------- fetch --
     def _html_key(self, url):
@@ -679,9 +719,38 @@ class Scraper(object):
                 return '%s%d%s%s' % (match.group(1), int(match.group(2)) + 1, match.group(3), match.group(4) or '')
         return None
 
+    def _parsed_key(self, kind, url):
+        return '%s:%s' % (kind, hashlib.md5(url.encode('utf-8')).hexdigest())
+
+    def _parsed_get(self, key):
+        """A már feldolgozott (JSON) eredmény: a lassú HTML-elemzés visszalépéskor kimarad."""
+        if self.db is None or self.ttl <= 0:
+            return None
+        try:
+            return self.db.get_json(key, self.ttl)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _parsed_set(self, key, value):
+        if self.db is None or self.ttl <= 0:
+            return
+        try:
+            self.db.set_json(key, value)
+        except Exception:  # noqa: BLE001
+            pass
+
     def list_page(self, url, exclude_sidebar=False, referer=None, force=False):
+        key = self._parsed_key('list2' + ('s' if exclude_sidebar else ''), url)
+        if not force:
+            cached = self._parsed_get(key)
+            if isinstance(cached, dict) and isinstance(cached.get('items'), list):
+                self._last_soup = None
+                return cached['items'], cached.get('next')
         soup = self._last_soup = self.get_soup(url, referer=referer, force=force)
-        return self.parse_items(soup, url, exclude_sidebar), self.find_next(soup, url)
+        items, nxt = self.parse_items(soup, url, exclude_sidebar), self.find_next(soup, url)
+        if items:
+            self._parsed_set(key, {'items': items, 'next': nxt})
+        return items, nxt
 
     def home_items(self):
         return self.list_page(BASE)[0]
@@ -724,6 +793,95 @@ class Scraper(object):
         self.person_cache_add(people)
         return people
 
+    def stills_page(self, url):
+        """A film „Képek” füléről (&tab=3) a filmkockák/jelenetképek (w1000) URL-jei, gyorsítótárazva; max. 8."""
+        base = str(url or '').split('&tab=')[0]
+        film_id = re.search(r'-(\d+)\.html', base)
+        if not base or not film_id:
+            return []
+        key = self._parsed_key('stills1', base)
+        cached = self._parsed_get(key)
+        if isinstance(cached, list):
+            return cached
+        try:
+            html = self.get_html(base + '&tab=3')
+        except ScrapeError:
+            return []
+        html = html.replace('\\/', '/')
+        out = []
+        for u in re.findall(r'(?:https?:)?//[^"\'\s)]*/static/thumb/w1000/[^"\'\s)]*\.(?:jpg|jpeg|png|webp)', html):
+            if '/%s_' % film_id.group(1) not in u:
+                continue
+            if u.startswith('//'):
+                u = 'https:' + u
+            u = re.sub(r'^https?://(?:www\.)?mafab\.hu', 'https://www.mafab.hu', u)
+            if u not in out:
+                out.append(u)
+        out = out[:8]
+        if out:
+            self._parsed_set(key, out)
+        return out
+
+    def cast_page(self, url):
+        """A film „Szereplők” füle (&tab=10): {'cast': [{name, photo}], 'crew': [...]}, névre egyedi, oldalsorrendben.
+        Az arcképek a lapon vannak (data-src); gyorsítótárazva."""
+        base = str(url or '').split('&tab=')[0]
+        if not base:
+            return {'cast': [], 'crew': []}
+        key = self._parsed_key('cast1', base)
+        cached = self._parsed_get(key)
+        if isinstance(cached, dict) and 'cast' in cached:
+            return cached
+        try:
+            html = self.get_html(base + '&tab=10')
+        except ScrapeError:
+            return {'cast': [], 'crew': []}
+        html = html.replace('\\/', '/')
+        crew_at = None
+        match = re.search(r'<h\d[^>]*>\s*St[aá]b\b', html)
+        if match:
+            crew_at = match.start()
+        cast, crew, seen = [], [], set()
+        rx = re.compile(r'<a[^>]+title="([^"]+)"[^>]*href="/people/[^"]+"[^>]*>((?:(?!</a>).)*)</a>', re.S)
+        for m in rx.finditer(html):
+            name = unescape(m.group(1)).strip()
+            ph = re.search(r'data-src="([^"]*)"', m.group(2))
+            photo = ph.group(1).strip() if ph else ''
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            if photo and ('icon_actors' in photo or not photo.startswith('http')):
+                photo = ''
+            (crew if crew_at is not None and m.start() > crew_at else cast).append({'name': name, 'photo': photo})
+        result = {'cast': cast, 'crew': crew}
+        if cast or crew:
+            self._parsed_set(key, result)
+        return result
+
+    def person_photo(self, name):
+        """A névhez tartozó Mafab-arckép URL-je (a keresőoldal „Hírességek” blokkjából), vagy ''. Gyorsítótárazva."""
+        import unicodedata
+
+        def norm(text):
+            text = unicodedata.normalize('NFKD', str(text or '').casefold())
+            return re.sub(r'[^a-z0-9]+', '', ''.join(c for c in text if not unicodedata.combining(c)))
+        key = self._parsed_key('pphoto', norm(name))
+        cached = self._parsed_get(key)
+        if isinstance(cached, dict) and 'u' in cached:
+            return cached['u']
+        photo = ''
+        try:
+            for person in self.search_people(name):
+                if norm(person.get('name')) == norm(name):
+                    thumb = person.get('thumb') or ''
+                    if thumb and 'icon_actors' not in thumb:
+                        photo = thumb
+                    break
+        except Exception:  # noqa: BLE001
+            return ''
+        self._parsed_set(key, {'u': photo})
+        return photo
+
     def search(self, query):
         """First candidate URL that really yields films (sidebar films do not count)."""
         last = None
@@ -734,7 +892,12 @@ class Scraper(object):
                 last = exc
                 continue
             if items:
-                self.last_search_people = self.parse_search_people(self._last_soup, url)
+                pkey = self._parsed_key('people2', url)
+                people = self._parsed_get(pkey)
+                if not isinstance(people, list):
+                    people = self.parse_search_people(self._last_soup or self.get_soup(url), url)
+                    self._parsed_set(pkey, people)
+                self.last_search_people = people
                 return items, nxt
         if last is not None:
             raise last
@@ -760,15 +923,50 @@ class Scraper(object):
         return ids
 
     def parse_detail(self, url):
+        key = self._parsed_key('detail5', url)
+        cached = self._parsed_get(key)
+        if isinstance(cached, dict) and 'title' in cached:
+            return cached
         html = self.get_html(url)
-        soup = make_soup(html)
+        end_head = html.find('</head>')
+        soup = make_soup(html[:end_head + 7] if end_head > 0 else html)      # csak a fej kell: cím, leírás, plakát
         title = self._meta(soup, 'og:title') or (soup.title.get_text(strip=True) if soup.title else '')
-        return {
+        result = {
             'title': title,
             'plot': self._meta(soup, 'og:description', 'description'),
             'poster': self._meta(soup, 'og:image'),
             'youtube': self.youtube_ids(html),
+            # a Mafab saját (nem YouTube) előzetes-oldalai: /trailer/<id>, a "Videók" fül tartalma
         }
+        # A „Videók” fül külön oldal (…html&tab=4): régebbi filmeknél csak ott szerepelnek a videók (előzetes, klip, spot).
+        tab_html = ''
+        if '.html' in url and 'tab=' not in url:
+            try:
+                tab_html = self.get_html(url + '&tab=4')
+            except Exception:  # noqa: BLE001 - a főoldal videói így is megvannak
+                tab_html = ''
+        tab_names = self.trailer_names(tab_html)
+        # a „Videók” fül a film saját videóit sorolja; ha nincs ott lista, a főoldal videói maradnak
+        ids = (list(tab_names) or list(dict.fromkeys(re.findall(r'/trailer/(\d+)', html))))[:8]
+        names = self.trailer_names(html)
+        names.update(tab_names)
+        result['trailers'] = ['%s/trailer/%s' % (BASE.rstrip('/'), t) for t in ids]
+        result['trailer_names'] = names    # videónként a Mafab saját neve (pl. "… Előzetes", "… Filmklip")
+        self._parsed_set(key, result)
+        return result
+
+    @staticmethod
+    def trailer_names(html):
+        """{trailer-azonosító: videónév} a film adatlapjának VideoObject-jeiből."""
+        names = {}
+        for found in re.finditer(r'<a\s+href="/trailer/(\d+)"[^>]*class="video_title"[^>]*>\s*(.*?)\s*</a>', html or '', re.S):
+            text = re.sub(r'<[^>]+>|\s+', ' ', unescape_html(found.group(2))).strip()
+            if text:
+                names.setdefault(found.group(1), text)
+        for found in re.finditer(r'itemid="https?://[^"/]*mafab\.hu/trailer/(\d+)"(.{0,400}?)itemprop="name"\s+content="([^"]+)"',
+                                 html or '', re.S):
+            names.setdefault(found.group(1), re.sub(r'\s+', ' ', unescape_html(found.group(3))).strip())
+        return names
 
     def resolve(self, url):
         """Return [(label, playable_url)] for a page. YouTube ids use the YouTube add-on."""
@@ -791,6 +989,8 @@ class Scraper(object):
             link = urljoin(url, link)
             if link in seen or '.m3u8' not in link and '.mp4' not in link:
                 continue
+            if 'zone-video' in link or '/ads/' in link:      # reklámfilm a lejátszóoldalon, nem az előzetes
+                continue
             seen.add(link)
             out.append((os.path.basename(urlparse(link).path) or link,
                         '%s|Referer=%s&User-Agent=%s' % (link, BASE, HEADERS['User-Agent'])))
@@ -812,8 +1012,12 @@ class Scraper(object):
 
     def tv_form(self):
         """Read the TV filter form defaults from the page, as the site's tv.js does."""
-        soup = self.get_soup(TV_PAGE)
         today = datetime.date.today().strftime('%Y-%m-%d')
+        cache_key = self._parsed_key('tvform2', today)      # naponta új (a mai nap az alapértelmezés)
+        cached = self._parsed_get(cache_key)
+        if isinstance(cached, dict) and isinstance(cached.get('form'), dict):
+            return cached['form'], [tuple(day) for day in cached.get('days') or []]
+        soup = self.get_soup(TV_PAGE)
         form = {
             'date': self._field(soup, 'tv_date', today) or today,
             'type_movies': self._field(soup, 'type_movies', 1),
@@ -833,6 +1037,8 @@ class Scraper(object):
             for opt in select.find_all('option'):
                 if opt.get('value'):
                     days.append((opt.get_text(' ', strip=True) or opt['value'], opt['value']))
+        if days:
+            self._parsed_set(cache_key, {'form': form, 'days': days})
         return form, days
 
     def tv_days(self):
@@ -899,7 +1105,7 @@ class Scraper(object):
                          'thumb': Scraper._img_url(img, base_url) if img else ''})
         return rows
 
-    def _tv_post(self, date=None, page=1, **overrides):
+    def _tv_post(self, date=None, page=1, urls_only=False, **overrides):
         """POST the same request tv.js sends. Returns (rows, total_pages)."""
         form, _ = self.tv_form()
         data = dict(form)
@@ -926,11 +1132,17 @@ class Scraper(object):
             payload = json.loads(body)
         except ValueError:
             raise ScrapeError('TV response is not JSON')
-        rows = self.parse_tv_html(payload.get('html', ''), TV_PAGE)
         try:
             pages = int(payload.get('pages') or 1)
         except (TypeError, ValueError):
             pages = 1
+        if urls_only:       # a sorozatszűrőhöz csak a filmoldal-címek kellenek: nem kell teljes HTML-elemzés
+            found = set()
+            for href in re.findall(r'href=["\']([^"\'#]+)', payload.get('html', '') or ''):
+                if ITEM_RE.search(urlparse(href).path):
+                    found.add(urljoin(TV_PAGE, href))
+            return found, pages
+        rows = self.parse_tv_html(payload.get('html', ''), TV_PAGE)
         return rows, pages
 
     def tv_series_urls(self, date=None, max_pages=10):
@@ -941,11 +1153,15 @@ class Scraper(object):
             cached = self.db.get_json(key, 3600)
             if isinstance(cached, list):
                 return set(cached)
-        urls, page, pages = set(), 1, 1
-        while page <= pages and page <= max_pages:
-            rows, pages = self._tv_post(date, page, type_movies=0, type_series=1, type_other=0)
-            urls.update(r['url'] for r in rows)
-            page += 1
+        urls, pages = self._tv_post(date, 1, urls_only=True, type_movies=0, type_series=1, type_other=0)
+        rest = list(range(2, min(pages, max_pages) + 1))
+        if rest:        # a többi oldal hálózatra várakozás: egyszerre kérjük, nem sorban
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                for part, _total in pool.map(
+                        lambda number: self._tv_post(date, number, urls_only=True, type_movies=0, type_series=1,
+                                                     type_other=0), rest):
+                    urls.update(part)
         if self.db is not None:
             self.db.set_json(key, sorted(urls))
         return urls
@@ -954,7 +1170,24 @@ class Scraper(object):
         """One page of the schedule. Each row gets 'is_series' True/False when the site's own
         series filter could be asked, else None. Returns (rows, total_pages).
         overrides: a Mafab TV-űrlap mezői (type_movies/type_series/type_other, rating_range, years_range, fulltext)."""
+        ckey = self._parsed_key('tvprog2', repr((date, int(page), sorted(overrides.items()))))
+        if self.db is not None and self.ttl > 0:
+            try:
+                cached = self.db.get_json(ckey, min(self.ttl, 900))
+            except Exception:  # noqa: BLE001
+                cached = None
+            if isinstance(cached, dict) and isinstance(cached.get('rows'), list):
+                return cached['rows'], cached.get('pages', 1)
         rows, pages = self._tv_post(date, page, **overrides)
+        result = self._tv_program_flags(rows, pages, date, overrides)
+        if self.db is not None and self.ttl > 0 and result[0]:
+            try:
+                self.db.set_json(ckey, {'rows': result[0], 'pages': result[1]})
+            except Exception:  # noqa: BLE001
+                pass
+        return result
+
+    def _tv_program_flags(self, rows, pages, date, overrides):
         movies_only = str(overrides.get('type_series', '1')) == '0' and str(overrides.get('type_movies', '1')) != '0'
         series_only = str(overrides.get('type_movies', '1')) == '0' and str(overrides.get('type_series', '1')) != '0'
         if movies_only or series_only:
@@ -1018,7 +1251,7 @@ class Scraper(object):
 
     def parse_meta(self, html, url=BASE):
         """Collect plot, art, genres, people, rating... from a movie/series detail page."""
-        soup = make_soup(html)
+        soup = make_soup(html, cut=True)
         meta = {'plot': '', 'poster': '', 'fanart': '', 'genres': [], 'directors': [],
                 'cast': [], 'rating': None, 'votes': None, 'duration': None,
                 'year': None, 'originaltitle': '', 'imdbnumber': '', 'mpaa': '',
@@ -1086,6 +1319,16 @@ class Scraper(object):
         if not meta['year']:
             meta['year'] = self._year_from(soup)
         self._apply_pairs(meta, self._pairs(soup))
+        if not meta['originaltitle']:       # Mafab: <h2 class="mp-original-title"> / itemprop=alternateName
+            el = soup.find(class_='mp-original-title')
+            found = el.get_text(' ', strip=True) if el else ''
+            if not found:
+                for tag in soup.find_all(attrs={'itemprop': 'alternateName'}):
+                    value = (tag.get('content') or tag.get_text(' ', strip=True) or '').strip()
+                    if value:
+                        found = value
+                        break
+            meta['originaltitle'] = found
         meta['providers'] = self._providers_from(soup)
         meta['is_series'] = self._series_signal(soup)
         return meta
@@ -1285,7 +1528,7 @@ class Scraper(object):
 
     def get_meta(self, url):
         """Parsed metadata with a long-lived JSON cache; {} on failure."""
-        key = 'meta10:' + hashlib.md5(url.encode('utf-8')).hexdigest()
+        key = 'meta11:' + hashlib.md5(url.encode('utf-8')).hexdigest()
         if self.db is not None:
             cached = self.db.get_json(key, 7 * 86400)
             if isinstance(cached, dict):
@@ -1362,7 +1605,12 @@ class Scraper(object):
     def people_page(self, page=1, genre='', url=None):
         """One page of the people list. Returns (people, has_next)."""
         url = url or self.people_url(page, genre)
-        people = self.parse_people(self.get_soup(url), url)
+        pkey = self._parsed_key('people3', url)
+        people = self._parsed_get(pkey)
+        if not isinstance(people, list) or not people:
+            people = self.parse_people(self.get_soup(url), url)
+            if people:
+                self._parsed_set(pkey, people)
         self.person_cache_add(people)
         return people, bool(people) and not url.startswith(BIRTHDAYS_PAGE)
 
@@ -1407,7 +1655,11 @@ class Scraper(object):
         films = [dict(f) for f in cached.get('films') or []]
         seen = {f['url'] for f in films}
         try:
-            page = self.parse_person_page(self.get_html(url), url)
+            pkey = self._parsed_key('person3', url)
+            page = self._parsed_get(pkey)
+            if not isinstance(page, dict) or 'films' not in page:
+                page = self.parse_person_page(self.get_html(url), url)
+                self._parsed_set(pkey, page)
         except ScrapeError:
             page = {'films': []}
         for f in page['films']:

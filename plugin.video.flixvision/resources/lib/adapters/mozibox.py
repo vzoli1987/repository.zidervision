@@ -5,7 +5,7 @@ from __future__ import absolute_import
 import re
 from urllib.parse import quote, urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import Adapter, detect_quality
 from ..net import SourceUnavailable, get

@@ -12,7 +12,7 @@ import re
 from html import unescape
 from urllib.parse import quote_plus, urljoin
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .filmi_hu import BASE as _BASE, SITE_NAME, parse_cards, parse_embeds
 from .okru import _words

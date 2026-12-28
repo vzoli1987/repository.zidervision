@@ -9,6 +9,7 @@ from __future__ import absolute_import
 
 import os
 import re
+import time
 
 import xbmc
 import xbmcaddon
@@ -27,6 +28,8 @@ ACTION_STOP = 13
 ACTION_NAV_BACK = 92
 CANCEL_ACTIONS = (ACTION_PARENT_DIR, ACTION_PREVIOUS_MENU, ACTION_STOP, ACTION_NAV_BACK)
 
+MAX_LEADS = 4
+MAX_OTHERS = 36
 ID_PROGRESS = 200
 ID_TILES = 100
 ID_CANCEL = 300
@@ -117,15 +120,28 @@ _STATE_PROP = {'wait': 'empty', 'busy': 'busy', 'done': 'done', 'error': 'error'
 
 
 class VisualProgress(object):
-    def __init__(self, title='', year='', poster='', fanart=''):
+    def __init__(self, title='', year='', poster='', fanart='', people=None, lite=False, mafab_url='', directors=None):
         self.win = None
+        self.lite = bool(lite)
+        self._mafab_url = mafab_url or ''
+        self._directors = [str(n) for n in (directors or [])]
+        self._people = [{'role': 'R' if r == 'RENDEZŐ' else 'S', 'name': n, 'photo': ''} for r, n in (people or [])]
+        self._photo_thread = None
+        self._stills = []
+        self._bi = 0
+        self._btime = 0.0
+        self._bphase = 0
+        self._bslot = 'B'
         self.ok = False
         self._props = {
             'title': title or '', 'subtitle': str(year or ''), 'poster': poster or '', 'fanart': fanart or '',
+            'bgA': fanart or '', 'bgB': '', 'bgshow': 'A',
+            'lite': '1' if lite else '', 'adapters_line': '',
             'phase': 'HOSTKERESÉS', 'current': '', 'percent_text': '0%',
             'q_4k': '0', 'q_1080': '0', 'q_720': '0', 'q_hd': '0', 'q_sd': '0', 'q_dvd': '0', 'q_cam': '0',
             'q_total': '0', 'hint': 'Vissza / Esc: mégse  ·  a találatok a végén listában jelennek meg',
         }
+        self._props.update(self._people_props(self._people))
         self._percent = 0
         self._tiles = []        # [{'name', 'state', 'label2', 'count'}]
         self._items = {}
@@ -149,6 +165,11 @@ class VisualProgress(object):
         self.win = win
         self.ok = True
         self._apply()
+        if (self._people or self._mafab_url) and self._photo_thread is None:
+            import threading
+            self._photo_thread = threading.Thread(target=self._load_photos)
+            self._photo_thread.daemon = True
+            self._photo_thread.start()
 
     def close(self):
         win, self.win = self.win, None
@@ -169,8 +190,99 @@ class VisualProgress(object):
             except Exception as exc:  # noqa: BLE001
                 xbmc.log('%s keresőablak újranyitása nem sikerült: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
 
+    def _show_person(self, person):
+        self._prop('cast_role', person['role'])
+        self._prop('cast_name', person['name'])
+        self._prop('cast_photo', person['photo'])
+        self._prop('cast_show', '1')
+
+    @staticmethod
+    def _people_props(rows):
+        """Főszereplők (az első 4 színész, nagy arcképpel) és a többiek (rendezők + további színészek, csak név)."""
+        leads = [r for r in rows if r['role'] != 'R'][:MAX_LEADS]
+        rest = [r for r in rows if r['role'] == 'R'] + [r for r in rows if r['role'] != 'R'][MAX_LEADS:]
+        props = {}
+        for i in range(MAX_LEADS):
+            props['l%d_name' % i] = leads[i]['name'] if i < len(leads) else ''
+            props['l%d_photo' % i] = leads[i].get('photo', '') if i < len(leads) else ''
+        for i in range(MAX_OTHERS):
+            props['o%d_name' % i] = rest[i]['name'] if i < len(rest) else ''
+            props['o%d_role' % i] = rest[i]['role'] if i < len(rest) else ''
+        return props
+
+    def _apply_people(self, rows):
+        for key, value in self._people_props(rows).items():
+            self._prop(key, value)
+
+    def _load_photos(self):
+        """Háttérszál: a Mafab „Szereplők” füléről a teljes szereplőgárda (arcképek a főszereplőkhöz), a „Képek” fülről
+        a filmkockák a háttérnek; ha nincs Mafab-oldal, a főszereplők arcképét névkeresés adja. Gyorsítótárazva."""
+        try:
+            import xbmcvfs
+            from .scraper import Scraper
+            scraper = Scraper(cache_dir=xbmcvfs.translatePath(ADDON.getAddonInfo('profile')) + 'cache',
+                              ttl_hours=ADDON.getSettingInt('cache_hours'), debug=False, log=lambda m: None)
+            if self._mafab_url:
+                page = scraper.cast_page(self._mafab_url)
+                cast = page.get('cast', [])
+                known = {c['name']: c['photo'] for c in cast}
+                known.update({c['name']: c['photo'] for c in page.get('crew', []) if c['name'] not in known})
+                rows = []
+                for name in self._directors[:2]:
+                    rows.append({'role': 'R', 'name': name, 'photo': known.get(name, '')})
+                dnames = set(self._directors[:2])
+                for c in cast:
+                    if c['name'] not in dnames:
+                        rows.append({'role': 'S', 'name': c['name'], 'photo': c['photo']})
+                if rows and not self._cancelled:
+                    self._apply_people(rows)
+                if not self._cancelled:
+                    self._stills = list(scraper.stills_page(self._mafab_url))
+                    if self.lite:
+                        self._stills = self._stills[:5]     # gyenge módban kevesebb kép, áttűnés/nagyítás nélkül
+                if rows:
+                    return
+            leads = [p for p in self._people if p['role'] != 'R'][:MAX_LEADS]
+            for person in leads:
+                if self._cancelled:
+                    return
+                person['photo'] = scraper.person_photo(person['name'])
+            self._apply_people(self._people)
+        except Exception as exc:  # noqa: BLE001
+            xbmc.log('%s szereplők/képek betöltése nem sikerült: %s' % (ADDON_ID, exc), xbmc.LOGDEBUG)
+
+    def _tick_people(self):
+        """Háttér-képváltás: a filmkockák lassan, áttűnéssel követik egymást (gyenge módban nincs)."""
+        if not self._stills or self.win is None:
+            return
+        now = time.time()
+        if self.lite:           # gyenge mód: 10 mp-enként egyszerű képcsere, animáció nélkül
+            if not self._btime:
+                self._btime = now
+            elif now - self._btime >= 10.0:
+                self._bi = (self._bi + 1) % len(self._stills)
+                self._prop('fanart', self._stills[self._bi])
+                self._btime = now
+            return
+        if not self._btime:
+            self._btime = now
+        if self._bphase == 0 and now - self._btime >= 7.0:
+            self._bi = (self._bi + 1) % len(self._stills)
+            self._bslot = 'B' if self._props.get('bgshow', 'A') == 'A' else 'A'
+            self._prop('bg' + self._bslot, self._stills[self._bi])       # előbb betölt a rejtett helyen
+            self._bphase = 1
+            self._btime = now
+        elif self._bphase == 1 and now - self._btime >= 1.6:
+            self._prop('bgshow', self._bslot)
+            self._bphase = 0
+            self._btime = now
+
     def iscanceled(self):
         xbmc.sleep(10)       # a Python-visszahívások (onAction/onClick) csak itt fussanak le
+        try:
+            self._tick_people()
+        except Exception:  # noqa: BLE001
+            pass
         if self._cancelled:
             return True
         try:
@@ -215,6 +327,7 @@ class VisualProgress(object):
         self._prop('current', current if phase == 'KÉSZ' else
                    ('Legutóbb: %s   (%d/%d)' % (current, completed, max(1, total)) if current else ''))
         self._prop('percent_text', '%d%%' % max(0, min(100, int(percent))))
+        self._prop('adapters_line', '%d / %d forrás kész  ·  %d találatos' % (min(completed, total), max(1, total), len(self._items)))
         self._prop('q_4k', counts.get('4K', 0))
         self._prop('q_1080', counts.get('1080p', 0))
         self._prop('q_720', counts.get('720p', 0))
@@ -235,6 +348,13 @@ class VisualProgress(object):
         item.setProperty('count', str(tile['count']) if tile['count'] not in (None, '') else '')
         return item
 
+    @staticmethod
+    def _qualifies(tile):
+        """Csak a találatos adapter jelenik meg: kész, vagy van találata / hostjait olvassuk."""
+        note = str(tile.get('label2') or '')
+        state = tile.get('state')
+        return state == 'done' or (state in ('wait', 'busy') and bool(note) and note != _STATE_LABEL.get(state))
+
     def _rebuild_tiles(self):
         self._items = {}
         if self.win is None:
@@ -244,6 +364,8 @@ class VisualProgress(object):
             control.reset()
             items = []
             for tile in self._tiles:
+                if not self._qualifies(tile):
+                    continue
                 item = self._make_item(tile)
                 self._items[tile['name']] = item
                 items.append(item)
@@ -262,14 +384,25 @@ class VisualProgress(object):
                 tile['state'] = state
                 tile['label2'] = note or _STATE_LABEL.get(state, '')
                 tile['count'] = '' if count is None else count
-                item = self._items.get(name)
-                if item is not None:
-                    try:
-                        item.setLabel2(tile['label2'])
-                        item.setProperty('state', _STATE_PROP.get(state, 'empty'))
-                        item.setProperty('count', str(tile['count']) if tile['count'] != '' else '')
+                visible = self._qualifies(tile)
+                if visible and name not in self._items and self.win is not None:
+                    try:        # új csempe: hozzáfűzés, nem az egész lista újrarajzolása (nincs villanás/fókuszugrás)
+                        item = self._make_item(tile)
+                        self.win.getControl(ID_TILES).addItem(item)
+                        self._items[name] = item
                     except Exception:  # noqa: BLE001
-                        pass
+                        self._rebuild_tiles()
+                elif visible != (name in self._items):
+                    self._rebuild_tiles()
+                else:
+                    item = self._items.get(name)
+                    if item is not None:
+                        try:
+                            item.setLabel2(tile['label2'])
+                            item.setProperty('state', _STATE_PROP.get(state, 'empty'))
+                            item.setProperty('count', str(tile['count']) if tile['count'] != '' else '')
+                        except Exception:  # noqa: BLE001
+                            pass
                 return
 
 
@@ -277,9 +410,24 @@ class VisualProgress(object):
 
 def enabled():
     try:
-        return ADDON.getSettingBool('visual_search')
+        return ADDON.getSettingBool('visual_search')      # gyenge módban is él, csak animáció nélkül
     except Exception:  # noqa: BLE001
         return True
+
+
+def _people_from_meta():
+    """[(szerep, név)] a keresett film metaadataiból (rendezők, majd szereplők)."""
+    try:
+        from . import hosts
+        meta = hosts.META if isinstance(hosts.META, dict) else {}
+    except Exception:  # noqa: BLE001
+        return [], {}
+    out = []
+    for name in (meta.get('directors') or [])[:2]:
+        out.append(('RENDEZŐ', str(name)))
+    for name in (meta.get('cast') or [])[:MAX_LEADS + MAX_OTHERS]:
+        out.append(('SZEREPLŐ', str(name)))
+    return out, meta
 
 
 def make_search_progress(heading, message, title='', year='', poster='', fanart='', fallback=None):
@@ -288,7 +436,16 @@ def make_search_progress(heading, message, title='', year='', poster='', fanart=
         try:
             poster = poster or xbmc.getInfoLabel('ListItem.Art(poster)') or xbmc.getInfoLabel('ListItem.Art(thumb)')
             fanart = fanart or xbmc.getInfoLabel('ListItem.Art(fanart)') or os.path.join(ADDON_PATH, 'fanart.jpg')
-            progress = VisualProgress(title=title, year=year, poster=poster, fanart=fanart)
+            people, meta = _people_from_meta()
+            try:
+                from . import lowend
+                lite = bool(lowend.enabled())
+            except Exception:  # noqa: BLE001
+                lite = False
+            poster = poster or meta.get('poster') or ''
+            fanart = fanart if fanart and not fanart.endswith('fanart.jpg') else (meta.get('fanart') or fanart)
+            progress = VisualProgress(title=title, year=year, poster=poster, fanart=fanart, people=people, lite=lite,
+                                      mafab_url=meta.get('mafab_url') or '', directors=meta.get('directors') or [])
             progress.create(heading, message)
             return progress
         except Exception as exc:  # noqa: BLE001

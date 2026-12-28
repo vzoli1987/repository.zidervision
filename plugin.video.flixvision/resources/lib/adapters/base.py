@@ -2,6 +2,72 @@
 """Contract implemented by each independently pluggable source adapter."""
 
 
+import copy as _copy
+import threading as _threading
+import time as _time
+
+_MEMO = {}
+_MEMO_LOCK = _threading.Lock()
+
+
+def memoize_matches(ttl=600):
+    """A keresés eredményét a folyamaton belül megjegyzi: a search() és a sources() ugyanazt a keresést
+    ne futtassa kétszer (a hálózat és az elemzés a gyenge eszközön másodpercekbe kerül)."""
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            key = (func.__module__, func.__name__, repr(args), repr(sorted(kwargs.items())))
+            now = _time.time()
+            with _MEMO_LOCK:
+                hit = _MEMO.get(key)
+            if hit and now - hit[0] < ttl:
+                return _copy.deepcopy(hit[1])
+            value = func(*args, **kwargs)
+            with _MEMO_LOCK:
+                _MEMO[key] = (now, _copy.deepcopy(value))
+            return value
+        wrapper.__name__ = func.__name__
+        wrapper.__doc__ = func.__doc__
+        return wrapper
+    return decorator
+
+
+def _fold(text):
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(text or '').casefold())
+    return _re.sub(r'[^a-z0-9]+', '', ''.join(c for c in text if not unicodedata.combining(c)))
+
+
+def alt_title(query, metadata):
+    """A film eredeti (külföldi) címe, ha eltér a keresett címtől; különben ''."""
+    meta = metadata if isinstance(metadata, dict) else {}
+    alt = str(meta.get('originaltitle') or meta.get('original_title') or '').strip()
+    if not alt or _fold(alt) == _fold(query) or len(_fold(alt)) < 3:
+        return ''
+    return alt
+
+
+def with_alt(matches_fn, query, alt, *args):
+    """A webes videóhostok keresése a magyar címen ÉS (ha van) az eredeti címen is; az eredmények egyesítve."""
+    first = list(matches_fn(query, *args))
+    if not alt:
+        return first
+    try:
+        extra = list(matches_fn(alt, *args))
+    except Exception:  # noqa: BLE001
+        extra = []
+    seen = set()
+
+    def key(item):
+        return str(item.get('id') or item.get('url') or item.get('source_url') or item.get('title'))
+    for item in first:
+        seen.add(key(item))
+    for item in extra:
+        if key(item) not in seen:
+            seen.add(key(item))
+            first.append(item)
+    return first
+
+
 class Adapter(object):
     adapter_id = 'base'
     name = 'Base adapter'

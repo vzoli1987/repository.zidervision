@@ -12,8 +12,8 @@ import json
 import re
 from urllib.parse import urljoin, urlparse
 
-import requests
-from bs4 import BeautifulSoup
+from resources.lib.lazy import requests
+from resources.lib.lazy import BeautifulSoup
 
 from ..net import CHALLENGE_MARKERS, SourceUnavailable
 from .film_sites import series_title_keys
@@ -283,6 +283,12 @@ def _episode_component_snapshot(soup, fallback_node=None):
     return _component_snapshot_for(fallback_node) if fallback_node is not None else ''
 
 
+def _real_overview(text):
+    """Az oldal „Nincs leírás.” helykitöltőjét nem tekintjük leírásnak."""
+    text = ' '.join(str(text or '').split())
+    return '' if re.match(r'^nincs\s+le[ií]r[aá]s\.?$', text, re.I) else text
+
+
 def _parse_season_episodes(body, season_url, season_number):
     soup = BeautifulSoup(body, 'html.parser')
     output = []
@@ -317,7 +323,7 @@ def _parse_season_episodes(body, season_url, season_number):
             'episode_id': params[1] if mode == 'getlinks' else params[0],
             'episode_title': original_title,
             'part': part,
-            'overview': cells[5].get_text(' ', strip=True) if len(cells) > 5 else '',
+            'overview': _real_overview(cells[5].get_text(' ', strip=True) if len(cells) > 5 else ''),
             'duration': cells[6].get_text(' ', strip=True) if len(cells) > 6 else '',
             'thumb': (row.select_one('img').get('src', '') if row.select_one('img') else ''),
         }

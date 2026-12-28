@@ -13,7 +13,7 @@ import unicodedata
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from resources.lib.lazy import BeautifulSoup
 
 from .base import canonical_hostname
 

@@ -4,7 +4,7 @@ from __future__ import absolute_import
 
 from urllib.parse import urlencode, urljoin
 
-import requests
+from resources.lib.lazy import requests
 
 from .net import CHALLENGE_MARKERS, SourceUnavailable, post_json
 
