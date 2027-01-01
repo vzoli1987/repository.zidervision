@@ -29,11 +29,18 @@ BASE = 'https://ok.ru'
 ADAPTER_ID = 'okru'
 SITE_NAME = 'OK.RU'
 MIN_MINUTES = 60
+STAGE = re.compile(r'\bmusical|szinhaz|szinpad|eloadas|\bopera\b|\bbalett', re.I)
+FOREIGN = re.compile(r'[\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]'
+                     r'|\bauf deutsch|\bdeutsch|\bgerman\b|\brus\b|\brussian|\bdub\+|vostfr|\blatino\b|castellano'
+                     r'|\bo.?zbek|\buzbek|\btilida\b|\bturk|t\u00fcrk|\bdublaj|\baltyaz|\bhindi\b|\btamil\b|\btelugu\b|\burdu\b'
+                     r'|\barabic\b|\bfarsi\b|\bpersian\b|\bazeri|\bpolski|\blektor\b|\bnapisy\b|\bespanol|\bespa\u00f1ol|subtitulad'
+                     r'|\bdoblad|\bfrancais|\bfran\u00e7ais|\bfrench\b|\bdublado|\blegendado|\bportugu|\bvietsub|\bthuyet minh|\bitaliano', re.I)
+STAGE_WORDS = {'musical', 'szinhaz', 'szinpad', 'eloadas', 'opera', 'balett'}
 MAX_ROWS = 6
 PROPS = re.compile(r'<video-search-result\b[^>]*\bdata-props="([^"]+)"')
 YEAR = re.compile(r'(?<!\d)((?:19|20)\d{2})(?!\d)')
 EPISODE = re.compile(r's\d{1,2}\s?e\d{1,3}|\d{1,2}\s?evad\s?\d{1,3}\s?resz|\bresz\b|\bepizod|\bepisode', re.I)
-JUNK = re.compile(r'trailer|elozetes|fragman|teaser|\bost\b|soundtrack|kritika|review|jatek|gameplay|walkthrough|'
+JUNK = re.compile(r'trailer|elozetes|fragman|teaser|\bost\b|soundtrack|kritika|review|\bjatek\b|gameplay|walkthrough|'
                   r'making of|behind the scenes|jelenet|\bclip\b|reakcio|reaction|\bshorts?\b|'
                   r'\bmusic\b|\bzene|\balbum|\bscore\b|koncert|concert|lyrics|dalszoveg|\bmix\b|theme song|'
                   r'zeneszerzo|composer|morricone|hans zimmer|john williams|vangelis|hanganyag', re.I)
@@ -103,6 +110,33 @@ def _score(title):
     return score
 
 
+_NOISE_WORDS = {
+    'teljes', 'film', 'filmek', 'jatekfilm', 'magyarul', 'magyar', 'szinkron', 'szinkronos', 'szinkronizalt', 'szinkronizalva',
+    'szinkronnal', 'hd', 'fullhd', 'full', 'online', 'felirat', 'felirattal', 'feliratos', 'hungarian', 'hun', 'hu',
+    'movie', 'mozi', 'ingyen', 'video', 'uj', 'premier', 'eredeti', 'nyelven', 'nyelv', 'hunsub', 'sub', 'eng', 'angol',
+    'francia', 'nemet', 'olasz', 'spanyol', 'amerikai', 'vigjatek', 'drama', 'akcio', 'thriller', 'horror', 'romantikus',
+    'animacio', 'kaland', 'scifi', 'krimi', 'dokumentum', 'dokumentumfilm', 'mp4', 'avi', 'mkv', 'dvdrip', 'webrip',
+    'webdl', 'web', 'dl', 'bluray', 'brrip', 'xvid', 'x264', 'x265', 'hevc', 'uhd', 'bdrip', 'hdrip', 'aac', 'h264', 'ac3',
+    'a', 'az', 'es', 'the', 'der', 'die', 'das', 'le', 'la', 'les', 'el', 'il',
+}
+_NOISE_RX = re.compile(r'^(?:\d{3,4}p|\d+fps|\d+kbit|\d{3,4}|\d{4}|4k|8k)$')
+_SEGMENT_SPLIT = re.compile(r'[()\[\]|]')
+
+
+def exact_title_segment(video_title, words):
+    """Rövid (1-2 szavas) keresett címnél: a feltöltés címének egy tagja (zárójelen / | jelen kívül) legyen a cím, legfeljebb
+    zajszavakkal (teljes film, magyarul, felbontás, év...). Így a „Camembert” nem hoz „Rózsaszín sajt (Camembert Rose)”-t."""
+    wanted = set(words)
+    for segment in _SEGMENT_SPLIT.split(str(video_title or '')):
+        tokens = _words(segment)
+        if not wanted <= set(tokens):
+            continue
+        extra = [t for t in tokens if t not in wanted and t not in _NOISE_WORDS and not _NOISE_RX.match(t)]
+        if not extra:
+            return True
+    return False
+
+
 def accept(video_title, minutes, words, year, runtime=0):
     """Játékfilm hosszú, a keresett cím minden szavát tartalmazó, nem előzetes/epizód/folytatás feltöltés?"""
     if minutes < MIN_MINUTES:
@@ -111,11 +145,17 @@ def accept(video_title, minutes, words, year, runtime=0):
     tokens = set(_words(video_title))
     if not set(words) <= tokens or EPISODE.search(text) or JUNK.search(text):
         return False
+    if len(set(words)) <= 2 and not exact_title_segment(video_title, words):
+        return False
     years = {int(y) for y in YEAR.findall(video_title)}
     if year and years and not any(abs(y - year) <= 1 for y in years):
         return False
     # ismert játékidő esetén a feltöltés hossza is egyezzen (évszám nélküli címnél ez különbözteti meg az azonos című filmeket)
-    if runtime and minutes and abs(minutes - runtime) > max(15.0, runtime * 0.22):
+    if runtime and minutes and abs(minutes - runtime) > max(10.0, runtime * 0.12):     # ±12%: a másik, azonos című film hossza kiesik
+        return False
+    if FOREIGN.search(video_title) or FOREIGN.search(text):      # német / orosz / spanyol szinkronos feltöltés, nem használható
+        return False
+    if STAGE.search(text) and not (STAGE_WORDS & set(words)):       # színházi előadás / musical-felvétel, nem a film
         return False
     # a címhez nem tartozó kis szám (pl. „... 5”) folytatásra utal; az „1” az első részt jelenti
     extra = [t for t in tokens - set(words) if t.isdigit() and len(t) <= 2 and t != '1']

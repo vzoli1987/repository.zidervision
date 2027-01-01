@@ -183,6 +183,56 @@ def quality_rank(quality):
     return 8
 
 
+_ASTAT_KEY = 'adapterstat1'
+_ASTAT_TTL = 30 * 86400
+DEMOTE_SECONDS = 2 * 3600       # hibázó adapter ennyi időre kerül a lista végére, utána újra esélyt kap
+_PRIO = {}
+
+
+def _astats_load():
+    try:
+        db = _db()
+        data = db.get_json(_ASTAT_KEY, _ASTAT_TTL) if db is not None else None
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def record_adapter_results(results):
+    """Filmkeresés után: {adapter név: (másodperc, volt találat, hiba)} -> futó átlag (idő, találati arány, hibaszámláló)."""
+    try:
+        db = _db()
+        if db is None or not results:
+            return
+        data = _astats_load()
+        now = time.time()
+        for name, (seconds, hit, failed) in results.items():
+            entry = data.get(name) or {'n': 0, 't': seconds or 8.0, 'hit': 0.5, 'fails': 0, 'fail_ts': 0}
+            entry['n'] = int(entry.get('n', 0)) + 1
+            if failed:
+                entry['fails'] = int(entry.get('fails', 0)) + 1
+                entry['fail_ts'] = now
+                entry['hit'] = round(0.8 * float(entry.get('hit', 0.5)), 3)
+            else:
+                entry['fails'] = 0
+                entry['t'] = round(0.7 * float(entry.get('t', seconds)) + 0.3 * float(seconds), 2)
+                entry['hit'] = round(0.8 * float(entry.get('hit', 0.5)) + 0.2 * (1.0 if hit else 0.0), 3)
+            data[name] = entry
+        db.set_json(_ASTAT_KEY, data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def adapter_priority(name, stats=None, now=None):
+    """Rendezési kulcs egy adapterhez: (lefokozott, -találati arány, lassúság). Kisebb = előrébb. Ismeretlen: semleges."""
+    entry = (stats if stats is not None else _PRIO).get(str(name or '').split(' + ')[0])
+    if not entry:
+        return (0, -5, 4)
+    now = now or time.time()
+    demoted = 1 if int(entry.get('fails', 0)) >= 2 and now - float(entry.get('fail_ts', 0)) < DEMOTE_SECONDS else 0
+    return (demoted, -int(round(float(entry.get('hit', 0.5)) * 10)), int(float(entry.get('t', 8.0)) // 3))
+
+
 def source_quality_sort_key(source):
     quality = str(source.get('quality', '') or '').upper()
     rank = quality_rank(quality)
@@ -194,6 +244,7 @@ def source_quality_sort_key(source):
         0 if language_rank <= 1 else language_rank,   # az ismeretlen nyelvű sor is a magyar csoportba tartozik: a minőség dönt
         rank,
         language_rank,                                # azonos minőségnél az egyértelműen magyar elöl
+        adapter_priority(source.get('adapter_name', '')),     # megbízhatóbb / gyorsabb adapter elöl (csak filmeknél tanul)
         str(source.get('adapter_name', '')).casefold(),
         str(source.get('host', '')).casefold(),
         str(source.get('language', '')).casefold()
@@ -422,6 +473,76 @@ def search_time_limit():
         return 0
 
 
+_YEAR_RX = re.compile(r'(?<!\d)((?:19|20)\d{2})(?!\d)')
+_YEAR_LABEL_RX = re.compile(r'(?:publik[aá]lva|megjelen[ée]s(?:i)?(?:\s+d[aá]tum|\s+[ée]v)?|gy[aá]rt[aá]si\s+[ée]v|[ée]vj[aá]rat|[ée]v|'
+                            r'bemutat[oó]|pr[ée]mier|release|year)\s*[:\-]?\s*(?:\d{1,2}[./\s-]+)*((?:19|20)\d{2})', re.I)
+
+
+def page_years(url, timeout=6):
+    """A filmoldal saját évszáma: előbb a cím (<title>, og:title, h1), különben címkézett mező (Publikálva/Megjelenés/Év...).
+    A „hasonló filmek” listáinak éveit nem veszi figyelembe. Üres lista = nem derült ki."""
+    from .net import get
+    body, _final = get(url, headers={'Referer': url})
+    body = str(body or '')[:400000]
+    heads = re.findall(r'<title[^>]*>(.*?)</title>', body, re.I | re.S)
+    heads += re.findall(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', body, re.I)
+    heads += re.findall(r'<h1[^>]*>(.*?)</h1>', body, re.I | re.S)
+    years = []
+    for head in heads[:4]:
+        years += [int(y) for y in _YEAR_RX.findall(re.sub(r'<[^>]+>', ' ', head))]
+    if years:
+        return years[:3]
+    text = re.sub(r'<(script|style)[^>]*>.*?</\1>', ' ', body, flags=re.I | re.S)
+    text = re.sub(r'<[^>]+>', ' ', text)
+    found = _YEAR_LABEL_RX.findall(text[:60000])
+    return [int(y) for y in found[:2]]
+
+
+def filter_by_year(tasks, want_year, log=None):
+    """Ismert keresett évnél: a más évszámú találat kiesik; az évszám nélküli találat kiesik, ha ugyanannak az adapternek van
+    egyező évű találata; a maradékot az oldal saját évszáma alapján ellenőrizzük (nincs adat = marad)."""
+    try:
+        want = int(want_year or 0)
+    except (TypeError, ValueError):
+        want = 0
+    if not want:
+        return tasks
+    dated = set()
+    for movie, adapter in tasks:
+        y = _year(movie.get('year'))
+        if y and abs(int(y) - want) <= 1:
+            dated.add(adapter.adapter_id)
+    keep, unknown = [], []
+    for movie, adapter in tasks:
+        y = _year(movie.get('year'))
+        if y:
+            if abs(int(y) - want) <= 1:
+                keep.append((movie, adapter))
+            elif log:
+                log('%s: %s (%s) más évszám, kihagyva' % (adapter.name, movie.get('url'), y))
+        elif adapter.adapter_id in dated:
+            if log:
+                log('%s: %s évszám nélküli, van egyező évű találat, kihagyva' % (adapter.name, movie.get('url')))
+        else:
+            unknown.append((movie, adapter))
+    if unknown:
+        def probe(pair):
+            try:
+                return page_years(pair[0].get('url') or '')
+            except Exception:  # noqa: BLE001
+                return []
+        with ThreadPoolExecutor(max_workers=min(6, len(unknown))) as pool:
+            results = list(pool.map(probe, unknown))
+        for pair, years in zip(unknown, results):
+            if years and not any(abs(y - want) <= 1 for y in years):
+                if log:
+                    log('%s: %s oldal-évszám %s ≠ %d, kihagyva' % (pair[1].name, pair[0].get('url'), years, want))
+                continue
+            keep.append(pair)
+    keep_ids = {id(pair[0]) for pair in keep}
+    return [pair for pair in tasks if id(pair[0]) in keep_ids]
+
+
 def _add_adapter_hosts(title, path):
     """Automatically search providers on movie open, showing live progress and host rows."""
     cached_sources = load_host_cache(title, path)
@@ -445,6 +566,7 @@ def _add_adapter_hosts(title, path):
     for adapter in ADAPTERS:
         adapter_mark(progress, adapter.name, 'busy')
     found_counts = {}
+    perf = {}       # adapter név -> (másodperc, volt találat, hiba): a prioritási lista tanulásához
     search_context = dict(META) if isinstance(META, dict) else {}
     # Futó csővezeték: a pontos címegyezésű találat hostjait azonnal olvassuk, nem a teljes keresés vége után.
     early, early_pool = {}, ThreadPoolExecutor(max_workers=4)
@@ -500,6 +622,7 @@ def _add_adapter_hosts(title, path):
                         if adapter.name not in found_counts and not any(
                                 f.done() and f.result()[0] is adapter for f in futures):
                             adapter_mark(progress, adapter.name, 'none', None, 'időkorlát')
+                            perf[adapter.name] = (limit, False, True)
                     xbmc.log('%s search time limit (%ds): %d adapters left unfinished' % (
                         ADDON_ID, limit, len([f for f in pending if not f.done()])), xbmc.LOGINFO)
                     break
@@ -514,8 +637,10 @@ def _add_adapter_hosts(title, path):
                         errors.append('%s: %s' % (adapter.name, exc))
                         xbmc.log('%s adapter search failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
                         adapter_mark(progress, adapter.name, 'error')
+                        perf[adapter.name] = (time.time() - started_loop, False, True)
                     else:
                         found_counts[adapter.name] = len(found)
+                        perf[adapter.name] = (time.time() - started_loop, bool(found), False)
                         early_start(adapter, found)
                         if found:
                             adapter_mark(progress, adapter.name, 'wait', None, 'találat: %d film' % len(found))
@@ -597,6 +722,7 @@ def _add_adapter_hosts(title, path):
         by_id = {adapter.adapter_id: adapter for adapter in ADAPTERS}
         tasks = [(movie, by_id.get(movie.get('adapter_id'))) for movie in group.get('movies', [])]
         tasks = [(movie, adapter) for movie, adapter in tasks if adapter]
+        tasks = filter_by_year(tasks, want_year, lambda m: xbmc.log('%s ÉVSZŰRÉS %s' % (ADDON_ID, m), xbmc.LOGINFO))
         seen = {}
         task_names = {adapter.name for _, adapter in tasks}
         for adapter in ADAPTERS:
@@ -682,6 +808,7 @@ def _add_adapter_hosts(title, path):
     progress.close()
 
     if not cancelled:
+        record_adapter_results(perf)
         try:
             save_host_cache(title, path, sources)
         except (OSError, TypeError, ValueError) as exc:
@@ -880,6 +1007,8 @@ def render_host_rows(title, sources, cancelled=False, errors=None, respect_only_
     if only and respect_only_resolvable:
         kept = [src for src in sources if resolver_supports(src)]
         hidden, sources = len(sources) - len(kept), kept
+    _PRIO.clear()
+    _PRIO.update(_astats_load())
     sources = sorted(sources, key=source_quality_sort_key)
     shown = '%s [COLOR FFFFD700](%s)[/COLOR]' % (title, META['year']) if META.get('year') else title
     header = xbmcgui.ListItem(label='[COLOR FF65758B]--- %s | FILMHOSTOK ---[/COLOR]' % shown)
@@ -1156,6 +1285,25 @@ def title_mismatch(found, title):
     return len(want & have) / float(len(want)) < 0.5
 
 
+_AUDIO_PATTERNS = ((r'atmos', 'ATMOS'), (r'truehd', 'TRUEHD'), (r'dts[\s-]?(?:hd|ma|x)', 'DTS-HD'), (r'\bdts\b', 'DTS'),
+                   (r'e[\s-]?ac[\s-]?3|dd\+|ddp', 'E-AC3'), (r'\bac[\s-]?3\b|\bdd\s?5\.?1|dolby', 'AC3'),
+                   (r'7\.1', '7.1'), (r'5\.1', '5.1'))
+
+
+def audio_tag(source):
+    """Térhatású hang jelzése a feltöltő által adott szövegből (cím, megjegyzés): pl. 'AC3 5.1'. Üres, ha nincs jel."""
+    text = ' '.join(str(source.get(k) or '') for k in ('found_title', 'language', 'storage', 'quality')).lower()
+    found = []
+    for pattern, label in _AUDIO_PATTERNS:
+        if re.search(pattern, text) and label not in found:
+            found.append(label)
+    if not found:
+        return ''
+    if re.search(r'5\.1', text) and '5.1' not in found:
+        found.append('5.1')
+    return ' '.join(found[:2])
+
+
 def build_host_item(source, title, meta=None, stats=None):
     """Egy host-sor: host-ikon, színes minőség- és nyelvjelvény, adapter, megbízhatósági jel."""
     from . import visual
@@ -1168,6 +1316,12 @@ def build_host_item(source, title, meta=None, stats=None):
         quality_color(quality), quality, host, provider)
     if _TRUST_TEXT[trust][0]:
         label += '   ' + _TRUST_TEXT[trust][0]
+    off = known_length_mismatch(source)
+    if off:
+        label += '   [COLOR FFE0A458][B](MÁS HOSSZ: %d p)[/B][/COLOR]' % off
+    audio = audio_tag(source)
+    if audio:
+        label += '   [COLOR FF77B5FF][B][%s][/B][/COLOR]' % audio.replace('[', '(')
     found = _plain(source.get('found_title') or '').replace('[', '(').replace(']', ')')
     note = source.get('yt_note')
     if note:
@@ -1246,6 +1400,67 @@ def _label_min_width(quality):
 _PENDING_REPORT = None
 
 
+_MISMATCH_TTL = 30 * 86400
+
+
+_FILE_ID_RX = re.compile(r'/([a-z0-9]{10,16})(?:_[a-z0-9]{1,3})?(?:\.(?:mp4|m3u8|html))?/?(?:[?#]|$)', re.I)
+
+
+def file_id(url):
+    """A videófájl azonosítója az URL-ből (pl. voe: .../e/yxg8ufsqqgvb vagy .../yxg8ufsqqgvb_n.mp4); ugyanaz a fájl más tükörről is."""
+    path = urlparse(str(url or '').split('|')[0]).path
+    found = _FILE_ID_RX.search(path + '?')
+    return found.group(1).lower() if found else ''
+
+
+def _source_fingerprints(source):
+    keys = []
+    raw = str(source.get('source_url') or source.get('play_url') or source.get('source_page_url') or source.get('video_id') or '')
+    if raw:
+        keys.append('sm:' + hashlib.sha1(raw.encode('utf-8')).hexdigest())
+    for candidate in (source.get('source_url'), source.get('play_url'), source.get('resolved_url')):
+        fid = file_id(candidate)
+        if fid:
+            keys.append('smid:' + fid)
+    return list(dict.fromkeys(keys))
+
+
+def length_mismatch(actual_seconds, expected_seconds):
+    """True, ha a lejátszott hossz érdemben eltér a film ismert hosszától (> max(6 perc, 5,5%)). Ismeretlen adat: False."""
+    try:
+        actual, expected = float(actual_seconds or 0), float(expected_seconds or 0)
+    except (TypeError, ValueError):
+        return False
+    if actual < 300 or expected < 600:         # még nem ismert hossz / élő adás / túl rövid adat
+        return False
+    return abs(actual - expected) > max(360.0, expected * 0.055)
+
+
+def remember_length_mismatch(source, actual_minutes):
+    try:
+        db = _db()
+        if db is not None:
+            for key in _source_fingerprints(source):
+                db.set_json(key, {'minutes': int(actual_minutes)})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def known_length_mismatch(source):
+    """Percben a korábban mért, eltérő hossz, vagy 0."""
+    try:
+        db = _db()
+        if db is None:
+            return 0
+        for key in _source_fingerprints(source):
+            data = db.get_json(key, _MISMATCH_TTL)
+            if isinstance(data, dict) and data.get('minutes'):
+                return int(data['minutes'])
+    except Exception:  # noqa: BLE001
+        pass
+    return 0
+
+
 def stream_report(source, wait=25.0):
     """A lejátszó valós adatai (felbontás, hangsávok) a forrásoldal címkéje mellé.
     A felbontás pixelből ered; a hangsáv nyelve csak akkor, ha a host megadja."""
@@ -1289,7 +1504,37 @@ def stream_report(source, wait=25.0):
             parts.append('hang: %s' % ', '.join(dict.fromkeys(audio)))
         if subs:
             parts.append('%d felirat' % subs)
+        total = 0.0         # hosszellenőrzés: a lejátszott videó hossza a film ismert hosszához képest
+        try:
+            for _ in range(8):
+                total = float(player.getTotalTime() or 0)
+                if total >= 300:
+                    break
+                xbmc.sleep(500)
+        except Exception:  # noqa: BLE001
+            total = 0.0
+        try:
+            expected = float((META.get('duration') if isinstance(META, dict) else 0) or 0)
+        except (TypeError, ValueError):
+            expected = 0.0
+        mismatch = length_mismatch(total, expected)
+        if total >= 300:
+            if expected >= 600:
+                parts.append('hossz: %d p (film: %d p, %s)' % (round(total / 60.0), round(expected / 60.0),
+                                                              'ELTÉR' if mismatch else 'egyezik'))
+            else:
+                parts.append('hossz: %d p (a film hossza ismeretlen)' % round(total / 60.0))
+        xbmc.log('%s HOSSZ: lejátszott %.0f p, várt %.0f p -> %s' % (
+            ADDON_ID, total / 60.0, expected / 60.0,
+            'ELTÉRÉS' if mismatch else ('egyezik' if expected >= 600 else 'nincs adat')), xbmc.LOGINFO)
         xbmcgui.Dialog().notification('A lejátszott stream', '  ·  '.join(parts), xbmcgui.NOTIFICATION_INFO, 7000, False)
+        if mismatch:
+            remember_length_mismatch(source, round(total / 60.0))
+            xbmc.sleep(7200)
+            xbmcgui.Dialog().notification(
+                'Lehet, hogy másik film', 'A lejátszott videó %d perces, a film %d perces. Próbálj másik sort.' % (
+                    round(total / 60.0), round(expected / 60.0)),
+                xbmcgui.NOTIFICATION_WARNING, 9000, False)
     except Exception as exc:  # noqa: BLE001
         xbmc.log('%s stream report failed: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
 
@@ -1510,6 +1755,7 @@ def play_sources(token, start_index):
                     progress.update(100, '[COLOR FF55C7C2]Forrás használható - lejátszás indítása:[/COLOR] [COLOR FFD9B15F]%s[/COLOR]' % host)
                     stream = apply_hls_adaptive(stream, host)
                     item = xbmcgui.ListItem(label=title, path=stream.get('path') if isinstance(stream, dict) else stream)
+                    source['resolved_url'] = (stream.get('path') if isinstance(stream, dict) else stream) or ''
                     if isinstance(stream, dict):
                         for key, value in stream['props'].items():
                             item.setProperty(key, value)

@@ -923,7 +923,7 @@ class Scraper(object):
         return ids
 
     def parse_detail(self, url):
-        key = self._parsed_key('detail5', url)
+        key = self._parsed_key('detail6', url)
         cached = self._parsed_get(key)
         if isinstance(cached, dict) and 'title' in cached:
             return cached
@@ -950,6 +950,8 @@ class Scraper(object):
         ids = (list(tab_names) or list(dict.fromkeys(re.findall(r'/trailer/(\d+)', html))))[:8]
         names = self.trailer_names(html)
         names.update(tab_names)
+        dur = re.search(r'itemprop="duration"\s+content="(PT[^"]+)"', tab_html or html)       # a hossz a Videók fül oldalán is szerepel
+        result['duration'] = self._iso_duration(dur.group(1)) if dur else None
         result['trailers'] = ['%s/trailer/%s' % (BASE.rstrip('/'), t) for t in ids]
         result['trailer_names'] = names    # videónként a Mafab saját neve (pl. "… Előzetes", "… Filmklip")
         self._parsed_set(key, result)
@@ -1257,6 +1259,12 @@ class Scraper(object):
                 'year': None, 'originaltitle': '', 'imdbnumber': '', 'mpaa': '',
                 'writers': [], 'countries': [], 'studios': [], 'premiered': ''}
         images = []
+        try:        # a Mafab a hosszt mikroadatban adja: <meta itemprop="duration" content="PT96M">
+            dur_tag = soup.find(attrs={'itemprop': 'duration'})
+            if dur_tag is not None:
+                meta['duration'] = self._iso_duration(dur_tag.get('content') or dur_tag.get_text(strip=True))
+        except Exception:  # noqa: BLE001
+            pass
         for tag in soup.find_all('script', type='application/ld+json'):
             try:
                 data = json.loads(tag.string or tag.get_text() or '')
@@ -1528,7 +1536,7 @@ class Scraper(object):
 
     def get_meta(self, url):
         """Parsed metadata with a long-lived JSON cache; {} on failure."""
-        key = 'meta11:' + hashlib.md5(url.encode('utf-8')).hexdigest()
+        key = 'meta12:' + hashlib.md5(url.encode('utf-8')).hexdigest()
         if self.db is not None:
             cached = self.db.get_json(key, 7 * 86400)
             if isinstance(cached, dict):

@@ -441,10 +441,17 @@ def film(url, title='', year='', prov='', fallback=None):
     shown = with_year(title, year, meta.get('is_series'))
     from resources.lib import hosts      # imported on demand: it pulls in the adapters and resolvers
     hosts.META = dict(meta, plot=plot, poster=thumb, year=year, mafab_url=url)
+    if not hosts.META.get('duration') and info.get('duration'):        # a Videók fül oldalán lévő mikroadatos hossz
+        hosts.META['duration'] = info['duration']
+    mozi_list, mozi_runtime = mozi_trailers(title, year)
+    if mozi_runtime >= 10 and not hosts.META.get('duration'):       # a Mafabon nincs hossz: a Mozipremierek-é a tartalék
+        hosts.META['duration'] = mozi_runtime * 60
     names = info.get('trailer_names') or {}
     for tnum, tpage in enumerate(info.get('trailers') or [], 1):
         vname = names.get(tpage.rsplit('/', 1)[-1]) or ''
         kind = trailer_kind(vname)
+        if mozi_list and kind == 'ELŐZETES':     # ugyanezek a Mozipremierek YouTube-előzetesei (stabilabb lejátszás): nem duplázzuk
+            continue
         label = vname if vname else '%s - %s' % (shown, kind.capitalize())
         if vname and list(names.values()).count(vname) > 1:
             label = '%s (%d)' % (label, [k for k, v in names.items() if v == vname].index(tpage.rsplit('/', 1)[-1]) + 1)
@@ -454,12 +461,81 @@ def film(url, title='', year='', prov='', fallback=None):
     for vid in info['youtube']:
         add_playable('%s - %s [YouTube %s]' % (tr(30004), shown, vid),
                      build_url(action='yt', id=vid), thumb, plot, year=year, meta=meta, title=title)
-    if not info['youtube'] and not info.get('trailers'):
+    known_ids = set(info['youtube'])
+    for vid, vtitle in mozi_list:        # a Mozipremierek.hu további YouTube-előzetesei
+        if vid in known_ids:
+            continue
+        known_ids.add(vid)
+        add_playable('%s - %s [Mozipremierek]' % (tr(30004), vtitle or shown),
+                     build_url(action='yt', id=vid), thumb, plot, year=year, meta=meta, title=title)
+    if not info['youtube'] and not info.get('trailers') and not mozi_list:
         add_playable('%s - %s' % (tr(30004), shown), build_url(action='play', url=url),
                      thumb, plot, year=year, meta=meta, title=title)
     # Same title-based host search as plugin.video.mozipremierek (adapters).
     hosts.add_adapter_hosts(title, url)
     end_dir('videos', cache=False)
+
+
+def mozi_trailers(title, year, wait=14.0):
+    """A Mozipremierek.hu adatlapja (cím + év alapján keresve): ([(YouTube-azonosító, cím)], játékidő percben).
+    Egy napig gyorsítótárban; lassú vagy hibás oldalnál csendben üres."""
+    import hashlib
+    import threading
+    result = {'trailers': [], 'runtime': 0}
+
+    def work():
+        try:
+            from resources.mozipremierek import default as mozi
+            key = 'mozitr:' + hashlib.md5(('%s|%s' % (title, year)).encode('utf-8')).hexdigest()
+            db = None
+            try:
+                db = mozi._cache_db()
+                cached = db.get_json(key, 86400) if db is not None else None
+            except Exception:  # noqa: BLE001
+                cached = None
+            if isinstance(cached, dict):
+                result['trailers'] = [tuple(x) for x in cached.get('trailers') or []]
+                result['runtime'] = int(cached.get('runtime') or 0)
+                return
+            want = mozi._search_normalize(title)
+            try:
+                want_year = int(str(year)[:4])
+            except (TypeError, ValueError):
+                want_year = 0
+            href = ''
+            for row in mozi.search_catalog(title, 15):
+                if mozi._search_normalize(row.get('title')) != want:
+                    continue
+                try:
+                    row_year = int(str(row.get('year') or '')[:4])
+                except ValueError:
+                    row_year = 0
+                if want_year and row_year and abs(row_year - want_year) > 1:
+                    continue
+                href = row.get('href') or ''
+                break
+            found = []
+            runtime = 0
+            if href:
+                page = mozi.parse_page(href)
+                runtime = int(getattr(page, 'runtime_minutes', 0) or 0)
+                for entry in page.trailers:
+                    vid = entry.get('youtube_id')
+                    if vid and vid not in [f[0] for f in found]:
+                        found.append((vid, ' '.join(str(entry.get('title') or 'Előzetes').split())))
+            result['trailers'], result['runtime'] = found, runtime
+            if db is not None:
+                try:
+                    db.set_json(key, {'trailers': [list(x) for x in found], 'runtime': runtime})
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception as exc:  # noqa: BLE001
+            xbmc.log('%s mozipremierek trailers: %s' % (ADDON_ID, exc), xbmc.LOGDEBUG)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(wait)
+    return list(result['trailers']), int(result['runtime'] or 0)
 
 
 def tv_days():
@@ -643,7 +719,7 @@ def _tv_list(date, page, mode, text, progress):
 
 HU_FILMS = 'https://www.mafab.hu/filmek/filmek/1/?type_series=0&type_movies=1&country=34'
 HU_SERIES = 'https://www.mafab.hu/sorozatok/sorozatok/1/?type_series=1&type_movies=0&country=34'
-HU_ERAS = (('2020-tól', 2020, 0), ('2010-es évek', 2010, 2019), ('2000-es évek', 2000, 2009), ('1990-es évek', 1990, 1999),
+HU_ERAS = (('2010-es évek', 2010, 2019), ('2000-es évek', 2000, 2009), ('1990-es évek', 1990, 1999),
            ('1980-as évek', 1980, 1989), ('1970-es évek', 1970, 1979), ('1960-as évek', 1960, 1969), ('1959-ig', 0, 1959))
 
 
@@ -655,7 +731,18 @@ def hu_menu(section=''):
     """Magyar gyártású filmek és sorozatok: a Mafab saját országszűrője (gyártó ország: Magyarország), kategóriákba bontva."""
     from resources.lib import filters
     if section == 'eras':
-        for label, year_from, year_to in HU_ERAS:
+        this_year = datetime.date.today().year
+        top = this_year
+        eras = []
+        year = top
+        while year >= 2020:
+            low = max(year - 1, 2020)
+            label = '%d' % year if low == year else '%d–%d' % (year, low)
+            if not eras:        # az első (legújabb) blokk kiemelve
+                label = '[COLOR FF72D5C9][B]%s[/B][/COLOR]' % label
+            eras.append((label, low, year if year < top else 0))
+            year = low - 1
+        for label, year_from, year_to in tuple(eras) + HU_ERAS:
             url = HU_FILMS + ('&yrf=%d' % year_from if year_from else '') + ('&yrt=%d' % year_to if year_to else '')
             _hu_add(label, url, 'film')
     elif section == 'genres':

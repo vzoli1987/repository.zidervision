@@ -20,6 +20,7 @@ from .mozigo24 import adapter as mozigo24
 from .okru import adapter as okru
 from .indavideo import adapter as indavideo
 from .vkvideo import adapter as vkvideo
+from .sweettv import adapter as sweettv
 from .videa import adapter as videa
 from .filmi_hu import adapter as filmi_hu
 from .websearch import adapter as websearch

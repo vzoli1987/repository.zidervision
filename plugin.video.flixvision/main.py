@@ -40,6 +40,7 @@ import xbmcvfs
 from resources import mafab_app
 from resources.lib.aggregator import group_movies, load_group, load_groups, save_groups
 from resources.lib import hosts
+from resources.lib import tvkereso
 from resources.lib import searchmem
 from resources.lib import busy
 from resources.lib import mozi_genres
@@ -424,8 +425,12 @@ def show_adult_menu():
 
 def show_films_menu():
     add_root_folder('[COLOR FF72D5C9][B]Friss és népszerű filmek[/B][/COLOR]', 'catalog_feed', feed='fresh', part='mozi')
-    add_root_folder('[COLOR FFD9B15F][B]Mozis premierek[/B][/COLOR]', 'catalog_feed', feed='cinema')
+    add_root_folder('[COLOR FFD9B15F][B]Most a mozikban[/B][/COLOR]', 'catalog_feed', feed='cinema')
+    add_root_folder('[COLOR FF72D5C9][B]Hamarosan a mozikban[/B][/COLOR]', 'soon', app='mozi',
+                    plot='A még nem vetített mozis premierek bemutató szerint (Mozipremierek.hu), a streaming nélkül.')
     add_root_folder('[COLOR FF77D8E8][B]Streaming[/B][/COLOR]', 'streaming_menu')
+    add_root_folder('[COLOR FFE8D09A][B]Tévében (ingyen)[/B][/COLOR]', 'tv_films_menu',
+                    plot='Ingyenes csatornák filmjei: most megy, visszanézhető, hamarosan (TVkereső).')
     add_root_folder('[COLOR FFE76F51][B]Magyar filmek[/B][/COLOR]', 'hu_menu', app='mafab',
                     plot='Magyar gyártású filmek a Mafab országszűrője alapján: legjobbra értékeltek, korszakok, műfajok. (Koprodukciók is szerepelhetnek.)')
     add_root_folder('Műfajok', 'genres_menu')
@@ -436,7 +441,7 @@ def show_films_menu():
 
 
 FRESH_PARTS = (
-    ('mozi', 'Friss és népszerű filmek', ('Mozipremierek.hu',), 'A Mozipremierek.hu főoldalán szereplő friss és hamarosan érkező filmek.'),
+    ('mozi', 'Friss és népszerű filmek', ('Mozipremierek.hu', 'TVkereső'), 'A Mozipremierek.hu főoldalán szereplő friss és hamarosan érkező filmek.'),
 )
 
 
@@ -446,8 +451,18 @@ def show_fresh_films_menu():
     finish('files')
 
 
+def show_tv_films_menu():
+    add_root_folder('[COLOR FFE0605E][B]Most megy a tévében[/B][/COLOR]', 'catalog_feed', feed='tv_now')
+    add_root_folder('[COLOR FF72D5C9][B]Tévé premierek[/B][/COLOR]', 'catalog_feed', feed='tv_premier')
+    add_root_folder('[COLOR FF66CC88][B]Visszanézhető[/B][/COLOR]', 'catalog_feed', feed='tv_catchup')
+    add_root_folder('[COLOR FFD9B15F][B]Hamarosan a tévében[/B][/COLOR]', 'catalog_feed', feed='tv_upcoming')
+    finish('files')
+
+
 def show_cinema_menu():
-    add_root_folder('Mozis premierek', 'catalog_feed', feed='cinema')
+    add_root_folder('Most a mozikban', 'catalog_feed', feed='cinema')
+    add_root_folder('[COLOR FF72D5C9][B]Hamarosan a mozikban[/B][/COLOR]', 'soon', app='mozi',
+                    plot='A még nem vetített mozis premierek bemutató szerint (Mozipremierek.hu), a streaming nélkül.')
     finish('files')
 
 
@@ -584,7 +599,9 @@ def show_film_search_menu():
 
 def show_common_catalog_menu():
     add_root_folder('Friss filmek', 'catalog_feed', feed='fresh')
-    add_root_folder('Mozis premierek', 'catalog_feed', feed='cinema')
+    add_root_folder('Most a mozikban', 'catalog_feed', feed='cinema')
+    add_root_folder('[COLOR FF72D5C9][B]Hamarosan a mozikban[/B][/COLOR]', 'soon', app='mozi',
+                    plot='A még nem vetített mozis premierek bemutató szerint (Mozipremierek.hu), a streaming nélkül.')
     add_root_folder('Streaming premierek', 'catalog_feed', feed='streaming')
     add_root_folder('Keresés a filmek között', 'catalog_search_prompt', kind='film')
     finish('files')
@@ -592,7 +609,7 @@ def show_common_catalog_menu():
 
 def show_film_sources_menu():
     add_root_folder('Mafab.hu · teljes eredeti menü', 'mafab_root', app='mafab')
-    add_root_folder('Mozipremierek.hu · teljes eredeti menü', 'root', app='mozi')
+    add_root_folder('Mozis és streaming premierek · teljes katalógus', 'root', app='mozi')
     add_root_folder('Online filmforrások · Filmek-Sorozatok.hu + CineNuovo.hu',
                     'site_catalog_menu', kind='movies')
     finish('files')
@@ -613,6 +630,8 @@ def show_series_menu():
                     'mafab_categories', kind='series')
     add_root_folder('[COLOR FFE76F51][B]Magyar sorozatok[/B][/COLOR]', 'hu_menu', app='mafab', section='series',
                     plot='Magyar gyártású sorozatok a Mafab országszűrője alapján.')
+    add_root_folder('[COLOR FFE8D09A][B]Tévében[/B][/COLOR]', 'tv_series_menu',
+                    plot='A tévéműsor sorozatai: most megy, visszanézhető, hamarosan (TVkereső); csatorna szerint színezve.')
     add_root_folder('Streaming szolgáltatók', 'providers', app='mafab', only='series')
     add_root_folder('Keresés', 'catalog_search_prompt', kind='series')
     finish('files')
@@ -638,6 +657,7 @@ def show_series_search_menu():
 
 def show_mozi_films_menu():
     year = datetime.date.today().year
+    add_root_folder('[COLOR FF72D5C9][B]Hamarosan a mozikban[/B][/COLOR]', 'soon', app='mozi')
     add_root_folder('Mozis premierek · %d' % year, 'list', app='mozi', path='/filmek/%d/' % year)
     add_root_folder('Mozis műfajok', 'genres', app='mozi', mode='filmek', year=year)
     add_root_folder('Premierévek', 'years', app='mozi')
@@ -646,6 +666,7 @@ def show_mozi_films_menu():
 
 def show_mozi_cinema_menu():
     year = datetime.date.today().year
+    add_root_folder('[COLOR FF72D5C9][B]Hamarosan a mozikban[/B][/COLOR]', 'soon', app='mozi')
     add_root_folder('Mozis premierfilmek · %d' % year, 'list', app='mozi', path='/filmek/%d/' % year)
     add_root_folder('Mozis műfajok · %d' % year, 'genres', app='mozi', mode='filmek', year=year)
     add_root_folder('További premierévek', 'years', app='mozi')
@@ -714,9 +735,14 @@ def _year(value):
 
 CATALOG_FEEDS = {
     'fresh': {'label': 'Friss filmek', 'mafab_bucket': 'new', 'mozi_path': '/'},
-    'cinema': {'label': 'Mozis premierek', 'mafab_bucket': 'cinema', 'mozi_path': '/filmek/{year}/'},
+    'cinema': {'label': 'Most a mozikban', 'mafab_bucket': 'cinema', 'mozi_path': '/filmek/{year}/'},
     'streaming': {'label': 'Streaming premierek', 'mafab_bucket': 'streaming',
                   'mozi_path': '/streaming/{year}/'},
+    # TVkereső (sweet.tv ingyenes csatornák): csak a TVkereső-forrás
+    'tv_now': {'label': 'Most megy a tévében', 'mafab_bucket': '', 'mozi_path': ''},
+    'tv_premier': {'label': 'Tévé premierek', 'mafab_bucket': '', 'mozi_path': ''},
+    'tv_catchup': {'label': 'Visszanézhető a tévében', 'mafab_bucket': '', 'mozi_path': ''},
+    'tv_upcoming': {'label': 'Hamarosan a tévében', 'mafab_bucket': '', 'mozi_path': ''},
 }
 
 
@@ -816,7 +842,7 @@ def _site_record(site_id, entry):
 
 def catalog_source_names(group):
     found = {movie.get('adapter_name') for movie in group.get('movies') or [] if movie.get('adapter_name')}
-    order = ('Mafab.hu', 'Mozipremierek.hu', 'Filmek-Sorozatok.hu', 'CineNuovo.hu', 'Sorozat.cc')
+    order = ('Mafab.hu', 'Mozipremierek.hu', 'TVkereső', 'Filmek-Sorozatok.hu', 'CineNuovo.hu', 'Sorozat.cc')
     return [name for name in order if name in found] + sorted(found.difference(order), key=str.casefold)
 
 
@@ -824,7 +850,7 @@ def catalog_source_label(group):
     return ' + '.join(catalog_source_names(group)) or 'Ismeretlen forrás'
 
 
-HIDDEN_CARD_SOURCES = ('Mafab.hu', 'Mozipremierek.hu')      # alapkatalógus: a duplikátumok már összevonva
+HIDDEN_CARD_SOURCES = ('Mafab.hu', 'Mozipremierek.hu', 'TVkereső')      # alapkatalógus: a duplikátumok már összevonva
 
 
 def catalog_card_label(group):
@@ -888,6 +914,12 @@ def _add_catalog_card(group, token, kind='film'):
         art['fanart'] = group['poster']
     item.setArt(art)
     item.setProperty('IsPlayable', 'false')
+    sweet = next((src['sweet'] for src in (group.get('movies') or []) if src.get('sweet')), None)
+    if sweet:
+        item.addContextMenuItems([(
+            ('Kapcsolás a csatornára (élő): %s' if sweet.get('live') else 'Visszanézés: %s') % sweet.get('channel', ''),
+            'RunPlugin(%s)' % plugin_url('sweet_play', channel=sweet['channel_id'], epg=sweet.get('epg_id') or '',
+                                         title=title))])
     if kind != 'series':
         mafab_src = next((src for src in (group.get('movies') or []) if src.get('adapter_id') == 'catalog-mafab'), None)
         murl = (mafab_src or {}).get('url', '')
@@ -898,7 +930,10 @@ def _add_catalog_card(group, token, kind='film'):
         ctx.append(('Keresés más címmel…', 'Container.Update(%s)' % plugin_url(
             'alt_hostsearch', url=murl, year=year, manual='1', title='' if murl else title,
             path=group.get('id', ''))))
-        item.addContextMenuItems(ctx)
+        item.addContextMenuItems(ctx + ([(
+            ('Kapcsolás a csatornára (élő): %s' if sweet.get('live') else 'Visszanézés: %s') % sweet.get('channel', ''),
+            'RunPlugin(%s)' % plugin_url('sweet_play', channel=sweet['channel_id'], epg=sweet.get('epg_id') or '',
+                                         title=title))] if sweet else []))
     xbmc.log('[%s] shared catalog ListItem title=%s plot_set=%s poster_set=%s fanart_set=%s' % (
         ADDON_ID, title, bool(plot), bool(group.get('poster')),
         bool(group.get('fanart') or group.get('poster'))), xbmc.LOGDEBUG)
@@ -949,6 +984,15 @@ def _fresh_mafab_worthy(record):
         return False
     this_year = datetime.date.today().year
     return this_year - 1 <= year <= this_year + 1
+
+
+def _fetch_tvk_feed(feed):
+    """TVkereső: a tévéműsor és a Filmtár filmjei (évszám szerint premier / hamarosan); hiba esetén üres lista."""
+    try:
+        return tvkereso.feed_records(feed), []
+    except Exception as exc:  # noqa: BLE001 - nem hivatalos forrás: ne rontsa el a többi listát
+        xbmc.log('[%s] TVkereső lista nem érhető el: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        return [], []
 
 
 def _fetch_mozi_feed(path):
@@ -1024,10 +1068,14 @@ def _interleave_records(first, second):
 
 def fetch_catalog_feed(feed, year=None, on_source_done=None, only=None):
     spec = catalog_feed_spec(feed, year)
-    jobs = {
-        'Mafab.hu': lambda: _fetch_mafab_feed(spec['mafab_bucket']),
-        'Mozipremierek.hu': lambda: _fetch_mozi_feed(spec['mozi_path']),
-    }
+    if feed.startswith('tv_'):
+        jobs = {'TVkereső': lambda: _fetch_tvk_feed(feed)}
+    else:
+        jobs = {
+            'Mafab.hu': lambda: _fetch_mafab_feed(spec['mafab_bucket']),
+            'Mozipremierek.hu': lambda: _fetch_mozi_feed(spec['mozi_path']),
+            'TVkereső': lambda: _fetch_tvk_feed(feed),
+        }
     if only:
         jobs = {name: fetch for name, fetch in jobs.items() if name in only}
     results = {}
@@ -1227,7 +1275,7 @@ def catalog_feed(feed, part=''):
         return
     progress = mozi_app.BackgroundProgress('FLiX ViSiON · ' + label, 'A filmforrások előkészítése...')
     completed = [0]
-    expected_sources = len(only) if only else 2
+    expected_sources = len(only) if only else (1 if feed.startswith('tv_') else 3)
     groups, errors = [], []
     try:
         def report(name, count, source_errors):
@@ -1461,8 +1509,8 @@ def _find_supplemental_series_sources(group, original_title='', progress_callbac
     """Find exact title/alias matches on supported sites without adding catalog rows."""
     titles = [group.get('title') or '']
     for source in group.get('movies') or []:
-        if source.get('adapter_id') == 'catalog-mafab':
-            titles.extend((source.get('title') or '', source.get('originaltitle') or ''))
+        if source.get('adapter_id') in ('catalog-mafab', tvkereso.ADAPTER_ID):
+            titles.extend((source.get('title') or '', source.get('originaltitle') or source.get('original_title') or ''))
     titles.append(original_title or '')
     titles = list(dict.fromkeys(title.strip() for title in titles if title and title.strip()))
     target_keys = set()
@@ -1579,6 +1627,8 @@ def _open_film_group_directly(group, sources):
     elif mozi:
         path = urlparse(mozi.get('url', '')).path
         mozi_app.show_movie(path, year, related=False)
+    elif next((x for x in sources if x.get('adapter_id') == tvkereso.ADAPTER_ID), None):
+        tvk_film(next(x for x in sources if x.get('adapter_id') == tvkereso.ADAPTER_ID), group)
     elif sources:
         source = sources[0]
         site_movie(SITE_ID_BY_ADAPTER.get(source.get('adapter_id'), ''), source.get('url', ''),
@@ -1586,6 +1636,124 @@ def _open_film_group_directly(group, sources):
                    source.get('poster') or group.get('poster') or '')
     else:
         finish('files', succeeded=False)
+
+
+def _tvk_series_meta(source):
+    """A TVkereső-sorozat adatai a sorozatforrás-kereséshez (eredeti cím, IMDb, kép, szereplők)."""
+    meta = {'plot': source.get('plot') or '', 'poster': source.get('poster') or '', 'fanart': source.get('fanart') or '',
+            'originaltitle': source.get('original_title') or ''}
+    if source.get('tvk_id'):
+        data = tvkereso.detail(source['tvk_id'])
+        info = data.get('title') or {}
+        meta['plot'] = info.get('overview') or meta['plot']
+        meta['originaltitle'] = info.get('original_name') or meta['originaltitle']
+        meta['imdbnumber'] = info.get('imdb_id') or ''
+        meta['fanart'] = info.get('backdrop') or meta['fanart']
+        meta['directors'] = [m['name'] for m in data.get('makers') or [] if m.get('role') == 'director'][:2]
+        meta['cast'] = [c['name'] for c in data.get('cast') or [] if c.get('name')][:12]
+        meta['cast_photos'] = {c['name']: c['picture'] for c in data.get('cast') or []
+                               if c.get('name') and c.get('picture')}
+        meta['stills'] = list((data.get('images') or {}).get('backdrops') or [])[:12]
+    return meta
+
+
+def series_tv_feed(feed):
+    """Sorozatok a tévéműsorból (TVkereső): most megy / visszanézhető / hamarosan; ingyenes és nem ingyenes csatorna."""
+    label = CATALOG_FEEDS.get(feed, {}).get('label', 'Sorozatok a tévében')
+    progress = mozi_app.BackgroundProgress('FLiX ViSiON · ' + label, 'A tévéműsor sorozatainak lekérése...')
+    groups, errors = [], []
+    try:
+        records, _errs = _fetch_tvk_series(feed)
+        groups = group_catalog_records(records)
+    except Exception as exc:  # noqa: BLE001
+        errors = ['TVkereső: %s' % exc]
+    finally:
+        progress.close()
+    _show_catalog_results(groups, errors, 'Most nincs ilyen sorozat a tévéműsorban.', kind='series')
+
+
+def _fetch_tvk_series(feed):
+    try:
+        return tvkereso.series_records(feed), []
+    except Exception as exc:  # noqa: BLE001
+        xbmc.log('[%s] TVkereső sorozatlista nem érhető el: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+        return [], []
+
+
+def sweet_play(channel, epg, title):
+    """Jobb klikkes menü: az ingyenes (sweet.tv) csatorna élő adása vagy az adott adás visszanézése."""
+    from resources.lib.adapters import sweettv as _sw
+    import sys as _sys
+    module = _sys.modules['resources.lib.adapters.sweettv']
+    try:
+        stream = module.open_stream(channel, epg or None)
+    except Exception as exc:  # noqa: BLE001
+        xbmcgui.Dialog().notification('Sweet.tv', 'Nem sikerült megnyitni: %s' % exc, xbmcgui.NOTIFICATION_ERROR, 5000)
+        return
+    stream = hosts.apply_hls_adaptive(stream, 'sweet.tv')
+    path = stream.get('path') if isinstance(stream, dict) else stream
+    item = xbmcgui.ListItem(label=title, path=path)
+    if isinstance(stream, dict):
+        for key, value in stream['props'].items():
+            item.setProperty(key, value)
+    xbmc.Player().play(path, item)
+
+
+def show_tv_series_menu():
+    add_root_folder('[COLOR FFE0605E][B]Most megy a tévében[/B][/COLOR]', 'tv_series_feed', feed='tv_now')
+    add_root_folder('[COLOR FF72D5C9][B]Tévé premierek[/B][/COLOR]', 'tv_series_feed', feed='tv_premier')
+    add_root_folder('[COLOR FF66CC88][B]Visszanézhető[/B][/COLOR]', 'tv_series_feed', feed='tv_catchup')
+    add_root_folder('[COLOR FFD9B15F][B]Hamarosan a tévében[/B][/COLOR]', 'tv_series_feed', feed='tv_upcoming')
+    finish('files')
+
+
+def tvk_film(source, group):
+    """TVkereső-találat (nincs Mafab/Mozipremierek-oldala): a TMDb-adatokkal (leírás, szereplők, hossz, előzetes)
+    ugyanaz a film-adatlap és hostkeresés, mint a többi film."""
+    title = source.get('title') or group.get('title') or 'Film'
+    year = str(source.get('year') or group.get('year') or '')
+    poster = source.get('poster') or group.get('poster') or ''
+    meta = {'title': title, 'year': year, 'plot': source.get('plot') or group.get('plot') or '', 'poster': poster,
+            'fanart': source.get('fanart') or group.get('fanart') or poster, 'mediatype': 'movie',
+            'original_title': source.get('original_title') or '', 'duration': source.get('duration')}
+    trailer_ids = []
+    if source.get('tvk_id'):
+        data = tvkereso.detail(source['tvk_id'])
+        info = data.get('title') or {}
+        meta['plot'] = info.get('overview') or meta['plot']
+        meta['original_title'] = info.get('original_name') or meta['original_title']
+        meta['duration'] = (int(info.get('runtime') or 0) * 60) or meta['duration']
+        meta['imdbnumber'] = info.get('imdb_id') or ''
+        meta['genres'] = list(info.get('genres') or [])
+        meta['fanart'] = info.get('backdrop') or meta['fanart']
+        meta['directors'] = [m['name'] for m in data.get('makers') or [] if m.get('role') == 'director'][:2]
+        meta['cast'] = [c['name'] for c in data.get('cast') or [] if c.get('name')][:12]
+        meta['cast_photos'] = {c['name']: c['picture'] for c in data.get('cast') or [] if c.get('name') and c.get('picture')}
+        meta['cast_photos'].update({m['name']: m['picture'] for m in data.get('makers') or []
+                                    if m.get('name') and m.get('picture')})
+        meta['stills'] = list((data.get('images') or {}).get('backdrops') or [])[:12]
+        found = re.search(r'(?:v=|youtu\.be/|embed/)([\w-]{11})', str(data.get('trailer') or ''))
+        if found:
+            trailer_ids.append(found.group(1))
+    hosts.META = dict(meta)
+    shown = '%s (%s)' % (title, year) if year else title
+    seen = set()
+    for vid in trailer_ids:
+        if vid not in seen:
+            seen.add(vid)
+            mafab_app.add_playable('%s - %s [TVkereső]' % ('Előzetes', shown), mafab_app.build_url(action='yt', id=vid),
+                                   poster, meta['plot'], year=year or None, meta=meta, title=title)
+    extra, runtime = mafab_app.mozi_trailers(title, year)
+    if runtime >= 10 and not hosts.META.get('duration'):
+        hosts.META['duration'] = runtime * 60
+    for vid, vtitle in extra:
+        if vid not in seen:
+            seen.add(vid)
+            mafab_app.add_playable('%s - %s [Mozipremierek]' % ('Előzetes', vtitle or shown),
+                                   mafab_app.build_url(action='yt', id=vid), poster, meta['plot'],
+                                   year=year or None, meta=meta, title=title)
+    hosts.add_adapter_hosts(title, source.get('url') or 'tvkereso/%s' % title)
+    finish('videos', cache_to_disc=False)
 
 
 def catalog_group(token, group_id, kind='film'):
@@ -1602,14 +1770,21 @@ def catalog_group(token, group_id, kind='film'):
     if kind == 'series':
         mafab_source = next((source for source in source_records
                              if source.get('adapter_id') == 'catalog-mafab'), None)
+        if mafab_source is None:        # csak TVkereső-találat: a TMDb-adatok adják a címazonosítást
+            mafab_source = next((source for source in source_records
+                                 if source.get('adapter_id') == tvkereso.ADAPTER_ID), None)
         if mafab_source:
             murl = mafab_source.get('url', '')
-            try:
-                scraper = mafab_app.make_scraper()
-                metadata_by_url[murl] = scraper.get_meta(murl) or {}
-            except Exception as exc:
-                metadata_by_url[murl] = {}
-                xbmc.log('[%s] Mafab series metadata unavailable: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
+            if mafab_source.get('adapter_id') == tvkereso.ADAPTER_ID:
+                murl = ''
+                metadata_by_url[murl] = _tvk_series_meta(mafab_source)
+            else:
+                try:
+                    scraper = mafab_app.make_scraper()
+                    metadata_by_url[murl] = scraper.get_meta(murl) or {}
+                except Exception as exc:
+                    metadata_by_url[murl] = {}
+                    xbmc.log('[%s] Mafab series metadata unavailable: %s' % (ADDON_ID, exc), xbmc.LOGWARNING)
             smeta = metadata_by_url.get(murl) or {}
             original_title = smeta.get('originaltitle', '')
             expected_imdb_id = smeta.get('imdbnumber', '')
@@ -1654,7 +1829,7 @@ def catalog_group(token, group_id, kind='film'):
     if kind == 'series':
         # A Mafab csak a katalógus és a címazonosítás; sorozatforrásként nem listázzuk.
         source_records = [source for source in source_records
-                          if source.get('adapter_id') != 'catalog-mafab']
+                          if source.get('adapter_id') not in ('catalog-mafab', tvkereso.ADAPTER_ID)]
         if not source_records:
             xbmcgui.Dialog().notification(ADDON_NAME, 'Ehhez a sorozathoz nem található támogatott forrásoldal.',
                                           xbmcgui.NOTIFICATION_INFO, 5000)
@@ -3068,6 +3243,14 @@ def dispatch():
         show_fresh_films_menu()
     elif action == 'cinema_menu':
         show_cinema_menu()
+    elif action == 'tv_films_menu':
+        show_tv_films_menu()
+    elif action == 'tv_series_menu':
+        show_tv_series_menu()
+    elif action == 'sweet_play':
+        sweet_play(params.get('channel'), params.get('epg'), params.get('title', ''))
+    elif action == 'tv_series_feed':
+        series_tv_feed(params.get('feed', ''))
     elif action == 'streaming_menu':
         show_streaming_menu()
     elif action == 'genres_menu':

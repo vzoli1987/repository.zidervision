@@ -242,11 +242,19 @@ class VisualProgress(object):
                         self._stills = self._stills[:5]     # gyenge módban kevesebb kép, áttűnés/nagyítás nélkül
                 if rows:
                     return
+            try:        # TVkereső-találat: a TMDb szereplőképei és háttérképei készen jönnek a metaadatokkal
+                from . import hosts as _hosts
+                known_photos = (_hosts.META.get('cast_photos') or {}) if isinstance(_hosts.META, dict) else {}
+                extra_stills = (_hosts.META.get('stills') or []) if isinstance(_hosts.META, dict) else []
+            except Exception:  # noqa: BLE001
+                known_photos, extra_stills = {}, []
+            if extra_stills and not self._stills and not self._cancelled:
+                self._stills = list(extra_stills[:5] if self.lite else extra_stills)
             leads = [p for p in self._people if p['role'] != 'R'][:MAX_LEADS]
             for person in leads:
                 if self._cancelled:
                     return
-                person['photo'] = scraper.person_photo(person['name'])
+                person['photo'] = known_photos.get(person['name']) or scraper.person_photo(person['name'])
             self._apply_people(self._people)
         except Exception as exc:  # noqa: BLE001
             xbmc.log('%s szereplők/képek betöltése nem sikerült: %s' % (ADDON_ID, exc), xbmc.LOGDEBUG)

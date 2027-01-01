@@ -871,6 +871,7 @@ def finish(content='videos'):
 
 def show_root():
     year = datetime.date.today().year
+    add_folder('[COLOR FF72D5C9][B]Hamarosan a mozikban[/B][/COLOR]', 'soon')
     add_folder('Mozis premierfilmek (%d)' % year, 'list', path='/filmek/%d/' % year)
     add_folder('Mozis műfajok (%d)' % year, 'genres', mode='filmek', year=year)
     add_folder('Online nézhető filmek (%d)' % year, 'list', path='/streaming/%d/' % year)
@@ -977,6 +978,74 @@ def _show_list(path, provider='', page=1, progress=None):
     finish('movies')
 
 
+def upcoming_entries():
+    """A még nem vetített (a mai héttől induló) filmek az idei és a jövő évi premieroldalról, bemutató szerinti sorrendben.
+    A Mozipremierek heti szakaszokba rendezi a listát; a már lezárt heteket 'past-week' osztállyal jelöli."""
+    today = datetime.date.today()
+    entries, seen = [], set()
+    for year in (today.year, today.year + 1):
+        try:
+            page_html = fetch_page('/filmek/%d/' % year)
+        except RuntimeError:
+            continue
+        for block in re.split(r'(?=<section class="item-list-section)', page_html)[1:]:
+            head = block[:block.find('>') + 1]
+            if 'past-week' in head:
+                continue
+            cinema = re.search(r'<ul class="[^"]*\bmozi-movies\b[^"]*">(.*?)</ul>', block.split('</section>')[0], re.S)
+            if not cinema:          # csak a mozis lista: a streaming és a különleges vetítések nem tartoznak ide
+                continue
+            parser = SiteParser()
+            parser.feed(cinema.group(1))
+            for entry in parser.movies:
+                if entry['href'] not in seen:
+                    seen.add(entry['href'])
+                    entries.append(entry)
+    return entries
+
+
+_MONTHS_SHORT = ('jan.', 'febr.', 'márc.', 'ápr.', 'máj.', 'jún.', 'júl.', 'aug.', 'szept.', 'okt.', 'nov.', 'dec.')
+
+
+def show_soon(page=1):
+    """Hamarosan a mozikban: a még nem vetített premierfilmek, külön mappában."""
+    progress = BackgroundProgress('Mozipremierek.hu · HAMAROSAN', 'A közelgő premierek letöltése...')
+    try:
+        entries = upcoming_entries()
+        try:
+            page = max(1, int(page))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = 4 if xbmc.getCondVisibility('System.Platform.Android') else 8
+        except Exception:  # noqa: BLE001
+            page_size = 8
+        pages = (len(entries) + page_size - 1) // page_size
+        page_entries = entries[(page - 1) * page_size:page * page_size]
+        metadata = enrich_movies(page_entries, progress)
+        today = datetime.date.today().isoformat()
+        shown = 0
+        for entry in page_entries:
+            meta = metadata.get(entry.get('href', ''), {})
+            premiered = meta.get('premiered') or ''
+            if premiered and premiered < today:         # a héten már vetített film
+                continue
+            if premiered:
+                month, day = int(premiered[5:7]), int(premiered[8:10])
+                entry = dict(entry, title='%s [COLOR FF8A8F98][I](%s %s %d.)[/I][/COLOR]' % (
+                    entry.get('title') or entry.get('text') or 'Film', premiered[:4], _MONTHS_SHORT[month - 1], day))
+            add_movie(entry, meta)
+            shown += 1
+        if not entries:
+            add_folder('Most nincs közelgő premier a listán.', 'root')
+        if page < pages:
+            add_folder('További filmek -> (%d/%d)' % (page + 1, pages), 'soon', page=page + 1)
+        progress.update(100, 'A lista készen áll.')
+    finally:
+        progress.close()
+    finish('movies')
+
+
 def show_latest():
     parser = parse_page('/')
     seen = set()
@@ -1011,7 +1080,14 @@ def show_movie(path, requested_year='', related=True):
             add_trailer(entry)
     global ORIGINAL_TITLE
     ORIGINAL_TITLE = getattr(parser, 'original_title', '') or ''
-    add_adapter_hosts(title, path, requested_year or parser.year)
+    # A Mozipremierek itt csak adatlap (cím, év, eredeti cím, előzetes): a forráskeresés az egyetlen közös csővezetéken
+    # fut (resources.lib.hosts: vizuális ablak, gyorsítótár, adapter-statisztika), nem külön, másolt kereséssel.
+    from resources.lib import hosts as _hosts
+    _year = requested_year or parser.year or ''
+    _hosts.META = {'title': title, 'year': _year, 'original_title': ORIGINAL_TITLE, 'plot': parser.description or '',
+                   'directors': list(getattr(parser, 'directors', []) or []),
+                   'duration': int(getattr(parser, 'runtime_minutes', 0) or 0) * 60 or None}
+    _hosts.add_adapter_hosts(title, path)
     for entry in (parser.movies if related else []):
         if entry.get('href') != path:
             add_movie(entry)
@@ -2186,6 +2262,8 @@ def main(paramstring=None):
             show_list(path, provider, page)
         elif action == 'latest':
             show_latest()
+        elif action == 'soon':
+            show_soon(page)
         elif action == 'movie':
             show_movie(path, params.get('year', [''])[0])
         elif action == 'info':

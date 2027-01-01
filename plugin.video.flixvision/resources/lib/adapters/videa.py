@@ -37,6 +37,33 @@ def _log(message):
         xbmc.log('[plugin.video.flixvision] VIDEA: %s' % message, xbmc.LOGINFO)
 
 
+_AGE_UNITS = (('perce', 1 / 525600.0), ('órája', 1 / 8760.0), ('napja', 1 / 365.0), ('hete', 7 / 365.0),
+              ('hónapja', 1 / 12.0), ('éve', 1.0))
+
+
+def _age_years(text):
+    """A „4 éve / 10 hónapja / 2 hete” feltöltési kor években; None, ha nem olvasható."""
+    text = ' '.join(str(text or '').split()).lower()
+    match = re.match(r'^(\d+)\s+(\S+)', text)
+    if not match:
+        return None
+    for unit, factor in _AGE_UNITS:
+        if match.group(2).startswith(unit):
+            return int(match.group(1)) * factor
+    return None
+
+
+def uploaded_before_film(item, year, now=None):
+    """Egy videó nem készülhetett a film bemutatója előtt: a becsült feltöltési év korábbi, mint (filmév - 1) -> True."""
+    import datetime
+    age = item.get('age_years')
+    if not year or age is None:
+        return False
+    today = now or datetime.date.today()
+    estimate = today.year + today.timetuple().tm_yday / 366.0 - age
+    return estimate < year - 1
+
+
 def parse_page(body):
     """[{id (video page url), title, minutes, height}] a keresőoldalból."""
     out, seen = [], set()
@@ -50,7 +77,9 @@ def parse_page(body):
         if not title or not VIDEO_URL.match(url) or url in seen:
             continue
         seen.add(url)
-        out.append({'id': url, 'title': title, 'minutes': _minutes(length.get_text() if length else ''), 'height': 0})
+        age = card.select_one('.uploaded-at')
+        out.append({'id': url, 'title': title, 'minutes': _minutes(length.get_text() if length else ''), 'height': 0,
+                    'age_years': _age_years(age.get_text() if age else '')})
     return out
 
 
@@ -69,7 +98,8 @@ def matches(title, year, runtime=0):
     except SourceUnavailable as exc:
         _log('a keresés nem sikerült (%s): %s' % (title, exc))
         return []
-    kept = [item for item in items if accept(item['title'], item['minutes'], words, year, runtime)]
+    kept = [item for item in items if accept(item['title'], item['minutes'], words, year, runtime)
+            and not uploaded_before_film(item, year)]
     kept.sort(key=lambda it: -_score(it['title']))
     _log('keresés „%s”%s: %d találat, %d egyezik' % (title, ' (%s)' % year if year else '', len(items), len(kept)))
     return kept[:MAX_ROWS]
